@@ -62,5 +62,4 @@ while True:
 
     else:
         print("Invalid Choice!")
-
 conn.close()
