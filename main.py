@@ -2,48 +2,42 @@
 MODULE 1: System Access & User Management
 Real-Time Pet Adoption & Rescue Management System
 
-Database : SQLite (pet_system.db)  -- shared by every module, same file
+Database : SQLite (petadoption.db)  -- shared by every module, same file
 Libraries: sqlite3 (built-in), hashlib (built-in), tabulate (for tables)
 
-No login sessions are kept - the logged-in user is simply passed as a normal
-Python variable from function to function. Other modules can reuse the
-functions below directly, e.g.:
-
-    from module1_auth import get_connection, check_access
-
 --------------------------------------------------------------------------
-HOW TO PLUG IN MODULES 2-6
+HOW TO PLUG IN MODULES 2-5 (already imported below via wildcard imports)
 --------------------------------------------------------------------------
-Each other module should expose ONE main function per feature, taking the
-logged-in `user` dict (and sometimes `role`) as its only argument, e.g.:
+Modules 2-5 are already imported at the top of this file:
 
-    module2_inventory.manage_pets(user)          # Module 2
-    module2_inventory.browse_pets(user)           # Module 2 (adopter view)
-    module3_search.search_pets(user)              # Module 3
-    module4_medical.manage_vaccinations(user)     # Module 4
-    module4_medical.view_vaccinations(user)       # Module 4 (adopter view)
-    module5_adoption.request_adoption(user)       # Module 5 (adopter)
-    module5_adoption.view_my_adoptions(user)      # Module 5 (adopter)
-    module5_adoption.process_adoptions(user)      # Module 5 (admin)
-    module6_analytics.open_dashboard(user)        # Module 6 (admin only)
+    from pet_management import *        # Module 2
+    from vaccinations import *          # Module 4
+    from adoption_transaction import *  # Module 5
+    from search_menu import *           # Module 3
 
-STEP 1 - IMPORT (top of this file, where the commented-out imports are):
+Because these are wildcard imports, every function defined in those files
+is already available directly in this file's namespace (no dot-prefix
+needed). At each "# >>> INTEGRATION POINT" marker below, replace the
+placeholder print() with the real function call from that module, e.g.:
 
-    import module2_inventory
-    import module3_search
-    import module4_medical
-    import module5_adoption
-    import module6_analytics
+    case "1":
+        browse_pets(user)      # whatever the real function is named
 
-STEP 2 - CALL (inside the submenu functions below, at each
-"# >>> INTEGRATION POINT" marker), replace the placeholder print() with
-the real function call shown in the comment above it.
+NOTE: the exact function names in pet_management.py, vaccinations.py,
+adoption_transaction.py and search_menu.py were not provided, so the
+placeholders below are left as clearly marked TODOs. Swap each one for
+the actual function name/signature from the corresponding file.
 
 Every module should use get_connection() from this file so all modules
-read/write the same pet_system.db database, and call log_activity() so
-every action lands in the same activity_log table.
+read/write the same petadoption.db database, and call log_activity() so
+every action lands in the same Activity_log table.
 --------------------------------------------------------------------------
 """
+
+from pet_management import *
+from vaccinations import *
+from adoption_transaction import *
+from search_menu import *
 
 import sqlite3
 import hashlib
@@ -52,81 +46,74 @@ import smtplib
 from email.mime.text import MIMEText
 from tabulate import tabulate
 
-# --- STEP 1: Uncomment these once the other modules exist in the project folder ---
-# import module2_inventory
-# import module3_search
-# import module4_medical
-# import module5_adoption
-# import module6_analytics
-
-DB_NAME = "pet_system.db"
+DB_NAME = "petadoption.db"
 
 # ---- SMTP settings: fill these in with a real sender account ----
 # Gmail example: use an "App Password", not your normal Gmail password.
 # (Google Account -> Security -> 2-Step Verification -> App Passwords)
 SMTP_SERVER = "smtp.gmail.com"
 SMTP_PORT = 587
-SENDER_EMAIL = "youraddress@gmail.com"
-SENDER_PASSWORD = "your16digitapppassword"
+SENDER_EMAIL = "gamesharing71@gmail.com"
+SENDER_PASSWORD = "kbqa hkvi dlfn tjhb"
 
-# Which modules each role is allowed to open (module 6 = admin only)
+
 ROLE_PERMISSIONS = {
     "admin": [1, 2, 3, 4, 5, 6],
     "adopter": [1, 2, 3, 4, 5],
 }
 
 
-# ---------------------------------------------------------------------
+
 # DATABASE SETUP
-# ---------------------------------------------------------------------
+
 
 def get_connection():
-    """Every function opens/closes its own connection - keeps things simple."""
+
     return sqlite3.connect(DB_NAME)
 
 
-def create_tables():
-    conn = get_connection()
-    cur = conn.cursor()
+# def create_tables():
+#     conn = get_connection()
+#     cur = conn.cursor()
 
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS adopters (
-            adopter_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            full_name TEXT,
-            email TEXT UNIQUE,
-            phone TEXT,
-            location TEXT,
-            username TEXT UNIQUE,
-            password_hash TEXT,
-            status TEXT DEFAULT 'active'
-        )
-    """)
+#     cur.execute("""
+#         CREATE TABLE IF NOT EXISTS Adopters (
+#             Adopter_Id INTEGER PRIMARY KEY AUTOINCREMENT,
+#             Full_Name TEXT,
+#             Email TEXT UNIQUE,
+#             Phone TEXT,
+#             Location TEXT,
+#             Username TEXT UNIQUE,
+#             Password_Hash TEXT,
+#             Status TEXT DEFAULT 'active'
+#         )
+#     """)
 
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS administrators (
-            admin_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            full_name TEXT,
-            email TEXT UNIQUE,
-            phone TEXT,
-            username TEXT UNIQUE,
-            password_hash TEXT,
-            status TEXT DEFAULT 'active',
-            granted_by TEXT
-        )
-    """)
+#     cur.execute("""
+#         CREATE TABLE IF NOT EXISTS Administrators (
+#             Admin_Id INTEGER PRIMARY KEY AUTOINCREMENT,
+#             Full_Name TEXT,
+#             Email TEXT UNIQUE,
+#             Phone TEXT,
+#             Username TEXT UNIQUE,
+#             Password_Hash TEXT,
+#             Status TEXT DEFAULT 'active',
+#             Granted_By TEXT
+#         )
+#     """)
 
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS activity_log (
-            log_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT,
-            role TEXT,
-            action TEXT,
-            log_time TEXT DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
+#     cur.execute("""
+#         CREATE TABLE IF NOT EXISTS Activity_log (
+#             Log_Id INTEGER PRIMARY KEY AUTOINCREMENT,
+#             Username TEXT,
+#             Role TEXT,
+#             Action TEXT,
+#             Log_Time TEXT DEFAULT CURRENT_TIMESTAMP
+#         )
+#     """)
 
-    conn.commit()
-    conn.close()
+#     conn.commit()
+#     conn.close()
 
 
 # ---------------------------------------------------------------------
@@ -180,7 +167,7 @@ def log_activity(username, role, action):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        "INSERT INTO activity_log (username, role, action) VALUES (?, ?, ?)",
+        "INSERT INTO Activity_log (Username, Role, Action) VALUES (?, ?, ?)",
         (username, role, action),
     )
     conn.commit()
@@ -188,11 +175,11 @@ def log_activity(username, role, action):
 
 
 def table_name(role):
-    return "administrators" if role == "admin" else "adopters"
+    return "Administrators" if role == "admin" else "Adopters"
 
 
 def id_column(role):
-    return "admin_id" if role == "admin" else "adopter_id"
+    return "Admin_Id" if role == "admin" else "Adopter_Id"
 
 
 def find_user(identifier, role):
@@ -201,7 +188,7 @@ def find_user(identifier, role):
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
     cur.execute(
-        f"SELECT * FROM {table_name(role)} WHERE username = ? OR email = ?",
+        f"SELECT * FROM {table_name(role)} WHERE Username = ? OR Email = ?",
         (identifier, identifier),
     )
     row = cur.fetchone()
@@ -212,9 +199,9 @@ def find_user(identifier, role):
 def username_or_email_exists(username, email):
     conn = get_connection()
     cur = conn.cursor()
-    for table in ("adopters", "administrators"):
+    for table in ("Adopters", "Administrators"):
         cur.execute(
-            f"SELECT 1 FROM {table} WHERE username = ? OR email = ?",
+            f"SELECT 1 FROM {table} WHERE Username = ? OR Email = ?",
             (username, email),
         )
         if cur.fetchone():
@@ -283,7 +270,7 @@ def register_adopter():
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        """INSERT INTO adopters (full_name, email, phone, location, username, password_hash)
+        """INSERT INTO Adopters (Full_Name, Email, Phone, Location, Username, Password_Hash)
            VALUES (?, ?, ?, ?, ?, ?)""",
         (full_name, email, phone, location, username, hash_password(password)),
     )
@@ -306,20 +293,20 @@ def login(role):
     user = find_user(identifier, role)
     if not user:
         print("Account not found."); return
-    if user["status"] == "inactive":
+    if user["Status"] == "inactive":
         print("This account is deactivated."); return
-    if not verify_password(password, user["password_hash"]):
+    if not verify_password(password, user["Password_Hash"]):
         print("Incorrect password."); return
 
     # send a real verification code to confirm it's really the account owner
     code = generate_code()
-    send_verification_email(user["email"], code)
+    send_verification_email(user["Email"], code)
     entered = input("Enter the verification code: ").strip()
     if entered != code:
         print("Verification failed. Login cancelled."); return
 
-    log_activity(user["username"], role, "Logged in")
-    print(f"\nLogin successful. Welcome, {user['full_name']}!")
+    log_activity(user["Username"], role, "Logged in")
+    print(f"\nLogin successful. Welcome, {user['Full_Name']}!")
 
     if role == "admin":
         admin_dashboard(user)
@@ -333,22 +320,22 @@ def login(role):
 
 def view_profile(user):
     rows = [
-        ["Full Name", user["full_name"]],
-        ["Email", user["email"]],
-        ["Phone", user["phone"]],
-        ["Location", user.get("location", "-")],
-        ["Username", user["username"]],
-        ["Status", user["status"]],
+        ["Full Name", user["Full_Name"]],
+        ["Email", user["Email"]],
+        ["Phone", user["Phone"]],
+        ["Location", user.get("Location", "-")],
+        ["Username", user["Username"]],
+        ["Status", user["Status"]],
     ]
     print(tabulate(rows, headers=["Field", "Value"], tablefmt="grid"))
 
 
 def edit_profile(user, role):
     print("\n-- Edit Profile (leave blank to keep current value) --")
-    full_name = input(f"Full Name [{user['full_name']}]: ").strip() or user["full_name"]
-    email = input(f"Email [{user['email']}]: ").strip() or user["email"]
-    phone = input(f"Phone [{user['phone']}]: ").strip() or user["phone"]
-    location = input(f"Location [{user.get('location', '-')}]: ").strip() or user.get("location", "")
+    full_name = input(f"Full Name [{user['Full_Name']}]: ").strip() or user["Full_Name"]
+    email = input(f"Email [{user['Email']}]: ").strip() or user["Email"]
+    phone = input(f"Phone [{user['Phone']}]: ").strip() or user["Phone"]
+    location = input(f"Location [{user.get('Location', '-')}]: ").strip() or user.get("Location", "")
 
     if not is_valid_email(email) or not is_valid_phone(phone):
         print("Invalid email or phone. Update cancelled."); return user
@@ -357,19 +344,19 @@ def edit_profile(user, role):
     cur = conn.cursor()
     if role == "adopter":
         cur.execute(
-            "UPDATE adopters SET full_name=?, email=?, phone=?, location=? WHERE username=?",
-            (full_name, email, phone, location, user["username"]),
+            "UPDATE Adopters SET Full_Name=?, Email=?, Phone=?, Location=? WHERE Username=?",
+            (full_name, email, phone, location, user["Username"]),
         )
     else:
         cur.execute(
-            "UPDATE administrators SET full_name=?, email=?, phone=? WHERE username=?",
-            (full_name, email, phone, user["username"]),
+            "UPDATE Administrators SET Full_Name=?, Email=?, Phone=? WHERE Username=?",
+            (full_name, email, phone, user["Username"]),
         )
     conn.commit()
     conn.close()
 
-    user.update({"full_name": full_name, "email": email, "phone": phone, "location": location})
-    log_activity(user["username"], role, "Profile updated")
+    user.update({"Full_Name": full_name, "Email": email, "Phone": phone, "Location": location})
+    log_activity(user["Username"], role, "Profile updated")
     print("Profile updated successfully.")
     return user
 
@@ -380,7 +367,7 @@ def edit_profile(user, role):
 
 def change_password(user, role):
     current = input("Current Password: ").strip()
-    if not verify_password(current, user["password_hash"]):
+    if not verify_password(current, user["Password_Hash"]):
         print("Current password is incorrect."); return
 
     new_pw = input("New Password: ").strip()
@@ -394,14 +381,14 @@ def change_password(user, role):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        f"UPDATE {table_name(role)} SET password_hash=? WHERE username=?",
-        (new_hash, user["username"]),
+        f"UPDATE {table_name(role)} SET Password_Hash=? WHERE Username=?",
+        (new_hash, user["Username"]),
     )
     conn.commit()
     conn.close()
 
-    user["password_hash"] = new_hash
-    log_activity(user["username"], role, "Password changed")
+    user["Password_Hash"] = new_hash
+    log_activity(user["Username"], role, "Password changed")
     print("Password changed successfully.")
 
 
@@ -412,7 +399,7 @@ def forgot_password(role):
         print("No matching account found."); return
 
     code = generate_code()
-    send_verification_email(user["email"], code)
+    send_verification_email(user["Email"], code)
     entered = input("Enter the verification code: ").strip()
     if entered != code:
         print("Verification failed."); return
@@ -424,13 +411,13 @@ def forgot_password(role):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        f"UPDATE {table_name(role)} SET password_hash=? WHERE username=?",
-        (hash_password(new_pw), user["username"]),
+        f"UPDATE {table_name(role)} SET Password_Hash=? WHERE Username=?",
+        (hash_password(new_pw), user["Username"]),
     )
     conn.commit()
     conn.close()
 
-    log_activity(user["username"], role, "Password reset via recovery")
+    log_activity(user["Username"], role, "Password reset via recovery")
     print("Password reset successful. You can now log in.")
 
 
@@ -447,19 +434,19 @@ def elevate_to_admin(admin_user):
     conn = get_connection()
     cur = conn.cursor()
 
-    # remove from adopters, add to administrators
-    cur.execute("DELETE FROM adopters WHERE username=?", (username,))
+    # remove from Adopters, add to Administrators
+    cur.execute("DELETE FROM Adopters WHERE Username=?", (username,))
     cur.execute(
-        """INSERT INTO administrators (full_name, email, phone, username, password_hash, granted_by)
+        """INSERT INTO Administrators (Full_Name, Email, Phone, Username, Password_Hash, Granted_By)
            VALUES (?, ?, ?, ?, ?, ?)""",
-        (target["full_name"], target["email"], target["phone"],
-         target["username"], target["password_hash"], admin_user["username"]),
+        (target["Full_Name"], target["Email"], target["Phone"],
+         target["Username"], target["Password_Hash"], admin_user["Username"]),
     )
     conn.commit()
     conn.close()
 
-    log_activity(admin_user["username"], "admin", f"Elevated {username} to Admin")
-    print(f"{target['full_name']} has been elevated to Administrator.")
+    log_activity(admin_user["Username"], "admin", f"Elevated {username} to Admin")
+    print(f"{target['Full_Name']} has been elevated to Administrator.")
 
 
 def create_admin_directly(admin_user):
@@ -480,14 +467,14 @@ def create_admin_directly(admin_user):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        """INSERT INTO administrators (full_name, email, phone, username, password_hash, granted_by)
+        """INSERT INTO Administrators (Full_Name, Email, Phone, Username, Password_Hash, Granted_By)
            VALUES (?, ?, ?, ?, ?, ?)""",
-        (full_name, email, phone, username, hash_password(password), admin_user["username"]),
+        (full_name, email, phone, username, hash_password(password), admin_user["Username"]),
     )
     conn.commit()
     conn.close()
 
-    log_activity(admin_user["username"], "admin", f"Created new admin {username}")
+    log_activity(admin_user["Username"], "admin", f"Created new admin {username}")
     print(f"Administrator '{full_name}' created successfully.")
 
 
@@ -515,7 +502,7 @@ def set_account_status(username, role, new_status):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        f"UPDATE {table_name(role)} SET status=? WHERE username=?",
+        f"UPDATE {table_name(role)} SET Status=? WHERE Username=?",
         (new_status, username),
     )
     conn.commit()
@@ -525,17 +512,17 @@ def set_account_status(username, role, new_status):
 
 
 def delete_account(user, role):
-    confirm = input(f"Type 'DELETE' to permanently delete account '{user['username']}': ").strip()
+    confirm = input(f"Type 'DELETE' to permanently delete account '{user['Username']}': ").strip()
     if confirm != "DELETE":
         print("Deletion cancelled."); return False
 
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute(f"DELETE FROM {table_name(role)} WHERE username=?", (user["username"],))
+    cur.execute(f"DELETE FROM {table_name(role)} WHERE Username=?", (user["Username"],))
     conn.commit()
     conn.close()
 
-    log_activity(user["username"], role, "Account deleted")
+    log_activity(user["Username"], role, "Account deleted")
     print("Account deleted successfully.")
     return True
 
@@ -544,7 +531,7 @@ def view_activity_log(username):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        "SELECT log_time, action FROM activity_log WHERE username=? ORDER BY log_time DESC",
+        "SELECT Log_Time, Action FROM Activity_log WHERE Username=? ORDER BY Log_Time DESC",
         (username,),
     )
     rows = cur.fetchall()
@@ -565,7 +552,7 @@ def list_users(role):
 
     if not rows:
         print(f"No {role}s found."); return
-    table = [[r[id_column(role)], r["full_name"], r["email"], r["username"], r["status"]] for r in rows]
+    table = [[r[id_column(role)], r["Full_Name"], r["Email"], r["Username"], r["Status"]] for r in rows]
     print(tabulate(table, headers=["ID", "Full Name", "Email", "Username", "Status"], tablefmt="grid"))
 
 
@@ -575,7 +562,7 @@ def list_users(role):
 
 def adopter_dashboard(user):
     while True:
-        print(f"\n===== ADOPTER DASHBOARD ({user['full_name']}) =====")
+        print(f"\n===== ADOPTER DASHBOARD ({user['Full_Name']}) =====")
         print("1. My Account")
         print("2. Pets & Adoption")
         print("3. Logout")
@@ -597,7 +584,7 @@ def adopter_dashboard(user):
 def adopter_account_menu(user):
     """Returns 'deleted' if the account was deleted, so the caller can log out."""
     while True:
-        print(f"\n--- My Account ({user['full_name']}) ---")
+        print(f"\n--- My Account ({user['Full_Name']}) ---")
         print("1. View Profile")
         print("2. Edit Profile")
         print("3. Change Password")
@@ -615,9 +602,9 @@ def adopter_account_menu(user):
             case "3":
                 change_password(user, "adopter")
             case "4":
-                view_activity_log(user["username"])
+                view_activity_log(user["Username"])
             case "5":
-                set_account_status(user["username"], "adopter", "inactive")
+                set_account_status(user["Username"], "adopter", "inactive")
                 return "deleted"  # deactivated -> also kick back to login
             case "6":
                 if delete_account(user, "adopter"):
@@ -630,7 +617,7 @@ def adopter_account_menu(user):
 
 def adopter_pets_menu(user):
     while True:
-        print(f"\n--- Pets & Adoption ({user['full_name']}) ---")
+        print(f"\n--- Pets & Adoption ({user['Full_Name']}) ---")
         print("1. Browse Available Pets            (Module 2 - read-only)")
         print("2. Search & Filter Pets              (Module 3)")
         print("3. View Pet Vaccination Records      (Module 4 - read-only)")
@@ -641,24 +628,23 @@ def adopter_pets_menu(user):
 
         match choice:
             case "1":
-                # >>> INTEGRATION POINT - Module 2 (Shravani)
-                # Replace this line with: module2_inventory.browse_pets(user)
-                print("[Module 2 not connected yet] Browse Available Pets goes here.")
+                pet_management_menu()  # >>> INTEGRATION POINT - Module 2 (pet_management.py)
+
             case "2":
-                # >>> INTEGRATION POINT - Module 3 (Kadambari)
-                # Replace this line with: module3_search.search_pets(user)
-                print("[Module 3 not connected yet] Search & Filter Pets goes here.")
+                # >>> INTEGRATION POINT - Module 3 (search_menu.py)
+                search_menu
+
             case "3":
-                # >>> INTEGRATION POINT - Module 4 (Avishkar)
-                # Replace this line with: module4_medical.view_vaccinations(user)
+                # >>> INTEGRATION POINT - Module 4 (vaccinations.py)
+               
                 print("[Module 4 not connected yet] View Vaccination Records goes here.")
             case "4":
-                # >>> INTEGRATION POINT - Module 5 (Nishtha)
-                # Replace this line with: module5_adoption.request_adoption(user)
+                # >>> INTEGRATION POINT - Module 5 (adoption_transaction.py)
+                # TODO: replace with the real request-adoption function name, e.g. request_adoption(user)
                 print("[Module 5 not connected yet] Request Adoption goes here.")
             case "5":
-                # >>> INTEGRATION POINT - Module 5 (Nishtha)
-                # Replace this line with: module5_adoption.view_my_adoptions(user)
+                # >>> INTEGRATION POINT - Module 5 (adoption_transaction.py)
+                # TODO: replace with the real history function name, e.g. view_my_adoptions(user)
                 print("[Module 5 not connected yet] View My Adoption History goes here.")
             case "6":
                 return
@@ -672,11 +658,11 @@ def adopter_pets_menu(user):
 
 def admin_dashboard(user):
     while True:
-        print(f"\n===== ADMIN DASHBOARD ({user['full_name']}) =====")
+        print(f"\n===== ADMIN DASHBOARD ({user['Full_Name']}) =====")
         print("1. My Account")
         print("2. User Management")
         print("3. Pets, Medical & Adoptions")
-        print("4. Analytics Dashboard              (Module 6)")
+        print("4. Analytics Dashboard")
         print("5. Logout")
         choice = input("Select an option: ").strip()
 
@@ -688,8 +674,8 @@ def admin_dashboard(user):
             case "3":
                 admin_pets_menu(user)
             case "4":
-                # >>> INTEGRATION POINT - Module 6 (Shaun)
-                # Replace this line with: module6_analytics.open_dashboard(user)
+                # >>> INTEGRATION POINT - Module 6
+                # TODO: replace with the real analytics dashboard function, e.g. open_dashboard(user)
                 print("[Module 6 not connected yet] Analytics Dashboard goes here.")
             case "5":
                 print("Logged out.")
@@ -700,7 +686,7 @@ def admin_dashboard(user):
 
 def admin_account_menu(user):
     while True:
-        print(f"\n--- My Account ({user['full_name']}) ---")
+        print(f"\n--- My Account ({user['Full_Name']}) ---")
         print("1. View Profile")
         print("2. Edit Profile")
         print("3. Change Password")
@@ -716,7 +702,7 @@ def admin_account_menu(user):
             case "3":
                 change_password(user, "admin")
             case "4":
-                view_activity_log(user["username"])
+                view_activity_log(user["Username"])
             case "5":
                 return user
             case _:
@@ -725,7 +711,7 @@ def admin_account_menu(user):
 
 def admin_user_management_menu(user):
     while True:
-        print(f"\n--- User Management ({user['full_name']}) ---")
+        print(f"\n--- User Management ({user['Full_Name']}) ---")
         print("1. Elevate Adopter to Admin")
         print("2. Register New Admin Directly")
         print("3. View All Adopters")
@@ -756,7 +742,7 @@ def admin_user_management_menu(user):
 
 def admin_pets_menu(user):
     while True:
-        print(f"\n--- Pets, Medical & Adoptions ({user['full_name']}) ---")
+        print(f"\n--- Pets, Medical & Adoptions ({user['Full_Name']}) ---")
         print("1. Manage Pet Inventory              (Module 2)")
         print("2. Search Pets                        (Module 3)")
         print("3. Manage Vaccination Records         (Module 4)")
@@ -766,20 +752,20 @@ def admin_pets_menu(user):
 
         match choice:
             case "1":
-                # >>> INTEGRATION POINT - Module 2 (Shravani)
-                # Replace this line with: module2_inventory.manage_pets(user)
+                # >>> INTEGRATION POINT - Module 2 (pet_management.py)
+                # TODO: replace with the real admin CRUD function, e.g. manage_pets(user)
                 print("[Module 2 not connected yet] Manage Pet Inventory goes here.")
             case "2":
-                # >>> INTEGRATION POINT - Module 3 (Kadambari)
-                # Replace this line with: module3_search.search_pets(user)
+                # >>> INTEGRATION POINT - Module 3 (search_menu.py)
+                # TODO: replace with the real search function name, e.g. search_pets(user)
                 print("[Module 3 not connected yet] Search Pets goes here.")
             case "3":
-                # >>> INTEGRATION POINT - Module 4 (Avishkar)
-                # Replace this line with: module4_medical.manage_vaccinations(user)
+                # >>> INTEGRATION POINT - Module 4 (vaccinations.py)
+                # TODO: replace with the real admin CRUD function, e.g. manage_vaccinations(user)
                 print("[Module 4 not connected yet] Manage Vaccination Records goes here.")
             case "4":
-                # >>> INTEGRATION POINT - Module 5 (Nishtha)
-                # Replace this line with: module5_adoption.process_adoptions(user)
+                # >>> INTEGRATION POINT - Module 5 (adoption_transaction.py)
+                # TODO: replace with the real admin processing function, e.g. process_adoptions(user)
                 print("[Module 5 not connected yet] Process Adoption Requests goes here.")
             case "5":
                 return
