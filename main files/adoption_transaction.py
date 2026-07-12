@@ -41,15 +41,29 @@ def list_available_pets():
 
 
 def list_pending_pets():
+    # BUGFIX: this used to show only Pet_ID/Name/Species/Breed/Status, with
+    # no way to tell which adopter actually asked for the pet - the admin
+    # had to remember/guess a username later in process_adoption(). We now
+    # join Pets.Requested_By -> Adopters so the requester is visible here,
+    # and process_adoption() can use it automatically instead of relying on
+    # manual (error-prone) username entry.
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT Pet_ID, Name, Species, Breed, Adoption_Status FROM Pets WHERE Adoption_Status = 'Pending'")
+    cur.execute("""
+        SELECT p.Pet_ID, p.Name, p.Species, p.Breed, p.Adoption_Status,
+               a.Username, a.Full_Name
+        FROM Pets p
+        LEFT JOIN Adopters a ON p.Requested_By = a.Adopter_Id
+        WHERE p.Adoption_Status = 'Pending'
+    """)
     rows = cur.fetchall()
     conn.close()
 
     if not rows:
         print("No pending adoption requests."); return None
-    print(tabulate(rows, headers=["Pet ID", "Name", "Species", "Breed", "Status"], tablefmt="grid"))
+
+    display = [[r[0], r[1], r[2], r[3], r[4], r[6] or "(no requester on file)"] for r in rows]
+    print(tabulate(display, headers=["Pet ID", "Name", "Species", "Breed", "Status", "Requested By"], tablefmt="grid"))
     return rows
 
 
@@ -95,7 +109,17 @@ def request_adoption():
 
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("UPDATE Pets SET Adoption_Status = 'Pending' WHERE Pet_ID = ?", (pet_id,))
+    # BUGFIX: previously this only flipped the pet to 'Pending' and never
+    # recorded WHO requested it anywhere. That's the root cause of the
+    # transaction-table / pending-request bug: process_adoption() had no
+    # reliable way to know which adopter to link the transaction to, so it
+    # asked the admin to type a username from memory - easy to mistype or
+    # link to the wrong adopter, or to leave dangling if never processed.
+    # Now we stamp the requester's Adopter_Id directly on the Pets row.
+    cur.execute(
+        "UPDATE Pets SET Adoption_Status = 'Pending', Requested_By = ? WHERE Pet_ID = ?",
+        (current_user["Adopter_Id"], pet_id),
+    )
     conn.commit()
     conn.close()
 
@@ -199,10 +223,41 @@ def process_adoption():
     if has_active_transaction(pet_id):
         print(f"{pet[1]} already has an active adoption on record."); return
 
-    username = input("Enter the Adopter's Username to link this adoption to: ").strip()
-    adopter = find_adopter_by_username(username)
-    if not adopter:
-        print("No adopter found with that username."); return
+    # BUGFIX: this used to always prompt the admin to type a username from
+    # memory, with nothing tying it back to whoever actually submitted the
+    # request. Now we look up the adopter that request_adoption() stamped
+    # on the pet and use that automatically. We only fall back to manual
+    # entry for older/legacy pending rows that predate this fix (or pets
+    # marked Pending directly via pet inventory management) where no
+    # requester is on file.
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT Requested_By FROM Pets WHERE Pet_ID = ?", (pet_id,))
+    requested_by = cur.fetchone()
+    conn.close()
+    requested_by = requested_by[0] if requested_by else None
+
+    if requested_by:
+        conn = get_connection()
+        conn.row_factory = None
+        cur = conn.cursor()
+        cur.execute("SELECT Adopter_Id, Full_Name, Username FROM Adopters WHERE Adopter_Id = ?", (requested_by,))
+        adopter = cur.fetchone()
+        conn.close()
+        if not adopter:
+            print("The adopter who requested this pet no longer has an account.")
+            requested_by = None
+
+    if not requested_by:
+        username = input("No requester on file - enter the Adopter's Username to link this adoption to: ").strip()
+        adopter = find_adopter_by_username(username)
+        if not adopter:
+            print("No adopter found with that username."); return
+    else:
+        print(f"Linking this adoption to the adopter who requested it: {adopter[1]} ({adopter[2]})")
+        confirm = input("Confirm this is correct? (Y/N): ").strip().upper()
+        if confirm != "Y":
+            print("Adoption not processed."); return
 
     adoption_date = str(date.today())
 
@@ -212,12 +267,46 @@ def process_adoption():
         "INSERT INTO Adoption_Transactions (Pet_ID, Adopter_Id, Adoption_Date) VALUES (?, ?, ?)",
         (pet_id, adopter[0], adoption_date),
     )
-    cur.execute("UPDATE Pets SET Adoption_Status = 'Adopted' WHERE Pet_ID = ?", (pet_id,))
+    # Clear Requested_By now that the request has been resolved into a
+    # real transaction, so it doesn't linger and get reused incorrectly.
+    cur.execute("UPDATE Pets SET Adoption_Status = 'Adopted', Requested_By = NULL WHERE Pet_ID = ?", (pet_id,))
     conn.commit()
     conn.close()
 
-    log_activity(current_user["Username"], "admin", f"Approved adoption of Pet ID {pet_id} by {username}")
+    log_activity(current_user["Username"], "admin", f"Approved adoption of Pet ID {pet_id} by {adopter[2]}")
     print(f"Adoption finalized: {pet[1]} -> {adopter[1]} ({adoption_date}).")
+
+
+def reject_adoption_request():
+    """BUGFIX: there was previously no way to say no to a pending request.
+    Once a pet was set to 'Pending' it could only ever move to 'Adopted'
+    via process_adoption() - if an admin decided not to approve it, the
+    pet was stuck in Pending forever with no path back to Available.
+    This gives admins that missing path, and clears Requested_By so the
+    pet is a clean slate for the next request."""
+    print("\n-- Reject Adoption Request --")
+    pending = list_pending_pets()
+    if not pending:
+        return
+
+    pet_id = input("Enter Pet ID to reject: ").strip()
+    pet = pet_exists(pet_id)
+    if not pet:
+        print("No pet found with that ID."); return
+    if pet[2] != "Pending":
+        print(f"{pet[1]} is not awaiting approval (status: {pet[2]})."); return
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE Pets SET Adoption_Status = 'Available', Requested_By = NULL WHERE Pet_ID = ?",
+        (pet_id,),
+    )
+    conn.commit()
+    conn.close()
+
+    log_activity(current_user["Username"], "admin", f"Rejected adoption request for Pet ID {pet_id}")
+    print(f"Request for {pet[1]} has been rejected. The pet is Available again.")
 
 
 # ---------------------------------------------------------------------
@@ -328,9 +417,10 @@ def admin_adoption_dashboard(user):
         print(f"\n--- Manage Adoptions ({current_user['Full_Name']}) ---")
         print("1. View Pending Adoption Requests")
         print("2. Process Adoption Request          (5.1 / 5.2)")
-        print("3. Process Pet Return                 (5.3)")
-        print("4. View All Adoption Transactions")
-        print("5. Back")
+        print("3. Reject Adoption Request")
+        print("4. Process Pet Return                 (5.3)")
+        print("5. View All Adoption Transactions")
+        print("6. Back")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -339,10 +429,12 @@ def admin_adoption_dashboard(user):
             case "2":
                 process_adoption()
             case "3":
-                process_return()
+                reject_adoption_request()
             case "4":
-                view_all_transactions()
+                process_return()
             case "5":
+                view_all_transactions()
+            case "6":
                 return
             case _:
                 print("Invalid option.")

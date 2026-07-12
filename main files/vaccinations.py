@@ -200,12 +200,24 @@ def flag_medically_ineligible():
 
     reason = input("Reason / notes (optional): ").strip()
 
+    # BUGFIX: this used to set Adoption_Status to 'Pending' - the exact same
+    # status request_adoption() uses for a real adoption request awaiting
+    # admin approval. That conflation is a major source of the "pending
+    # requests" bug: view_pending_requests() / list_pending_pets() filter
+    # on Adoption_Status = 'Pending', so a medically-flagged pet that no
+    # one ever asked to adopt would show up mixed in with genuine adoption
+    # requests, with no requester on file - and an admin could accidentally
+    # "process" it via process_adoption(), creating a bogus adoption
+    # transaction for a pet nobody requested. Medically ineligible pets now
+    # get their own distinct status so they never enter the adoption-request
+    # queue.
     conn = get_connection()
     cur = conn.cursor()
-    new_status = "Medically Ineligible" + (f" - {reason}" if reason else "")
-    cur.execute("UPDATE Pets SET Health_Status = ? WHERE Pet_ID = ?", (new_status, pet_id))
+    new_health = "Medically Ineligible" + (f" - {reason}" if reason else "")
+    cur.execute("UPDATE Pets SET Health_Status = ? WHERE Pet_ID = ?", (new_health, pet_id))
     cur.execute(
-        "UPDATE Pets SET Adoption_Status = 'Pending' WHERE Pet_ID = ? AND Adoption_Status = 'Available'",
+        "UPDATE Pets SET Adoption_Status = 'Unavailable', Requested_By = NULL "
+        "WHERE Pet_ID = ? AND Adoption_Status = 'Available'",
         (pet_id,),
     )
     conn.commit()

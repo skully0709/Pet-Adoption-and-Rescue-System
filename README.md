@@ -1,5 +1,50 @@
 # Pet Adoption & Rescue Management System
 
+## Bug Fixes in This Version
+
+This version fixes the issue where the adoption-transaction table and
+pending-request list weren't updating correctly. Root causes found and fixed:
+
+1. **No link between a request and the adopter who made it.** `request_adoption()`
+   only flipped a pet's status to `Pending` - it never recorded which adopter asked
+   for it. When an admin later processed the request, they had to manually type an
+   adopter's username from memory, with nothing to check it against. A typo or a
+   wrong guess would silently create the adoption transaction for the *wrong*
+   adopter, or leave the real requester with nothing in their history.
+   **Fix:** added `Pets.Requested_By`, filled in automatically by
+   `request_adoption()`, shown in the pending-requests list, and used automatically
+   (with a confirmation prompt) by `process_adoption()`.
+
+2. **"Pending" meant two different things.** Flagging a pet as medically
+   ineligible (Module 4) also set its `Adoption_Status` to `Pending` - the exact
+   same status used for a genuine adoption request. That meant pets nobody had
+   ever asked to adopt could show up in the pending-requests queue, and could be
+   accidentally "approved" into a bogus transaction.
+   **Fix:** medically-ineligible pets now get a distinct `Unavailable` status
+   instead, so they never enter the adoption-request queue.
+
+3. **No way to reject a request.** Once a pet was `Pending`, the only path forward
+   was `Adopted` - there was no way to decline a request and free the pet back up.
+   **Fix:** added a "Reject Adoption Request" option for admins.
+
+4. **Database path depended on the current working directory.** `db_functions.py`
+   used the bare relative path `"petadoption.db"`, so running the app from a
+   different folder (e.g. from inside `main files/`, or from an IDE's "Run" button)
+   silently created/used a second, empty database - updates would "disappear"
+   because they were being written somewhere else entirely.
+   **Fix:** the path is now anchored to the project folder regardless of where the
+   app is launched from.
+
+5. **Manual status overrides left stale request links behind.** Manually setting a
+   pet's status in Module 2 didn't clear `Requested_By`, which could leave a stale
+   adopter linked to a pet after an admin bypassed the normal workflow.
+   **Fix:** manual status changes now clear `Requested_By`.
+
+Run `python "main files/db_setup.py"` once before starting the app - it creates any
+missing tables and adds the new `Requested_By` column to an existing database
+without touching your data. It's safe to run more than once.
+
+
 A console-based, menu-driven Python application for managing pet adoption and rescue operations. Built with SQLite and featuring role-based access control (Admin vs. Adopter), the system streamlines pet inventory management, adoption workflows, vaccination tracking, and provides analytics dashboards for rescue shelters.
 
 ## Key Features
@@ -87,14 +132,19 @@ Pet-Adoption-and-Rescue-System/
 
 2. **Install required dependencies:**
    ```bash
-   pip install tabulate matplotlib
+   pip install tabulate matplotlib python-dotenv
    ```
 
-3. **Initialize the database:**
+3. **Configure environment variables:**
+   - Copy `.env.example` to `.env`
+   - Fill in `SENDER_EMAIL` and `SENDER_PASSWORD` (a Gmail App Password, not your login password)
+   - `.env` is excluded from Git by `.gitignore`, so your credentials stay local
+
+4. **Initialize the database:**
    - The SQLite database schema must be created before running the application
    - See the [Database Schema](#database-schema) section below for the SQL script
 
-4. **Run the application:**
+5. **Run the application:**
    ```bash
    python main\ files/run.py
    ```
