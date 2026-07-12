@@ -20,28 +20,10 @@ from dotenv import load_dotenv
 # os.getenv() instead of being hardcoded in this file.
 load_dotenv()
 
-# BUGFIX: this used to be the bare string "petadoption.db", which SQLite
-# resolves relative to the *current working directory of the process* -
-# not relative to this file or the project folder. Run the app from the
-# project root (as the README says) and everything looks fine. Run it any
-# other way - from "main files/", from an IDE's "Run" button that sets cwd
-# to the file's own folder, from a different terminal tab - and SQLite
-# silently creates/opens a brand-new, empty "petadoption.db" in whatever
-# directory you happened to be in. Every read/write then hits that second,
-# near-empty database instead of the real one: pets you add "disappear",
-# adoption requests you submit "don't show up", nothing looks like it's
-# updating even though every UPDATE/INSERT is succeeding - just against
-# the wrong file. Anchoring the path to this file's own folder makes the
-# database location the same no matter how or from where the app is run.
+
 DB_NAME = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "petadoption.db")
 DB_NAME = os.path.normpath(DB_NAME)
 
-# SECURITY FIX: SENDER_EMAIL and SENDER_PASSWORD used to be hardcoded here
-# in plain text, which meant the real Gmail app password would be committed
-# to Git for anyone with repo access to read. They now come from a local
-# .env file (see .env.example for the template) that .gitignore excludes
-# from version control. If these are unset, email sending is skipped
-# instead of crashing, so the rest of the app still runs.
 SMTP_SERVER = "smtp.gmail.com"
 SMTP_PORT = 587
 SENDER_EMAIL = os.getenv("SENDER_EMAIL")
@@ -107,10 +89,7 @@ def generate_code():
 
 
 def send_verification_email(to_email, code):
-    # Guard added alongside the .env change: if SENDER_EMAIL/SENDER_PASSWORD
-    # aren't set (e.g. .env is missing or blank), fail with a clear message
-    # instead of sending a broken "From: None" email or raising deep inside
-    # smtplib.
+
     if not SENDER_EMAIL or not SENDER_PASSWORD:
         print(
             "Email not sent: SENDER_EMAIL / SENDER_PASSWORD are not set. "
@@ -153,10 +132,7 @@ def id_column(role):
 
 
 def find_user(identifier, role):
-    # NOTE: row_factory = sqlite3.Row is sqlite-specific, so this dict-style
-    # row access needs an equivalent when switching to MySQL, e.g.:
-    #   cur = conn.cursor(dictionary=True)   # mysql.connector
-    # and then drop the "conn.row_factory = sqlite3.Row" line below.
+
     conn = get_connection()
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()

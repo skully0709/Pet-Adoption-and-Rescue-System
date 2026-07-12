@@ -204,16 +204,7 @@ def update_status():
         case _:
             status = "Adopted"
 
-    # BUGFIX: manually forcing a status here bypasses the request_adoption() /
-    # process_adoption() workflow entirely. If we don't clear Requested_By,
-    # a stale adopter id can be left on the row (e.g. an admin manually
-    # pushes a pet from Pending back to Available, then a *different*
-    # adopter requests it later - without this clear, nothing here would
-    # be wrong, but if the admin manually sets it to Pending again for
-    # some other reason, process_adoption() would try to auto-link it to
-    # whoever requested it last time instead of nobody). Manual overrides
-    # always reset the linkage so process_adoption() correctly falls back
-    # to asking for a username when needed.
+ 
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("UPDATE Pets SET Adoption_Status = ?, Requested_By = NULL WHERE Pet_ID = ?", (status, pid))
