@@ -415,10 +415,10 @@ def adopter_account_menu(user):
 
 def adopter_pets_menu(user):
     while True:
-        print(f"\n--- Pets & Adoption ({user['Full_Name']}) ---")
-        print("1. Browse / Search Available Pets   (Module 3)")
-        print("2. View Pet Vaccination Records      (Module 4)")
-        print("3. Request Adoption / My History     (Module 5)")
+        print(f"\n--- Pets & Adoption ---")
+        print("1. Browse / Search Available Pets ")
+        print("2. View Pet Vaccination Records ")
+        print("3. Request Adoption / My History ")
         print("4. Back")
         choice = input("Select an option: ").strip()
 
@@ -524,10 +524,10 @@ def admin_user_management_menu(user):
 def admin_pets_menu(user):
     while True:
         print(f"\n--- Pets, Medical & Adoptions ({user['Full_Name']}) ---")
-        print("1. Manage Pet Inventory              (Module 2)")
-        print("2. Search Pets                        (Module 3)")
-        print("3. Manage Vaccination Records         (Module 4)")
-        print("4. Process Adoption Requests          (Module 5)")
+        print("1. Manage Pet Inventory  ")
+        print("2. Search Pets    ")
+        print("3. Manage Vaccination Records ")
+        print("4. Process Adoption Requests  ")
         print("5. Back")
         choice = input("Select an option: ").strip()
 
