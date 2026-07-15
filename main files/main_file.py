@@ -19,6 +19,7 @@ from pet_management import pet_management_menu_admin
 from search_menu import search_menu
 from vaccinations import admin_vaccination_dashboard, adopter_vaccination_dashboard
 from adoption_transaction import adopter_adoption_dashboard, admin_adoption_dashboard
+from donations import adopter_donation_dashboard, admin_donation_dashboard
 from reports_generation import open_dashboard
 
 
@@ -364,7 +365,8 @@ def adopter_dashboard(user):
         print(f"\n===== ADOPTER DASHBOARD ({user['Full_Name']}) =====")
         print("1. My Account")
         print("2. Pets & Adoption")
-        print("3. Logout")
+        print("3. Donations")
+        print("4. Logout")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -374,6 +376,8 @@ def adopter_dashboard(user):
             case "2":
                 adopter_pets_menu(user)
             case "3":
+                adopter_donation_dashboard(user)
+            case "4":
                 print("Logged out.")
                 return
             case _:
@@ -445,8 +449,9 @@ def admin_dashboard(user):
         print("1. My Account")
         print("2. User Management")
         print("3. Pets, Medical & Adoptions")
-        print("4. Analytics Dashboard")
-        print("5. Logout")
+        print("4. Donation Management")
+        print("5. Analytics Dashboard")
+        print("6. Logout")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -457,8 +462,10 @@ def admin_dashboard(user):
             case "3":
                 admin_pets_menu(user)
             case "4":
-                open_dashboard(user)
+                admin_donation_dashboard(user)
             case "5":
+                open_dashboard(user)
+            case "6":
                 print("Logged out.")
                 return
             case _:

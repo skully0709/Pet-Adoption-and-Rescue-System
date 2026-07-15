@@ -88,6 +88,21 @@ CREATE TABLE IF NOT EXISTS Adoption_Transactions (
     FOREIGN KEY (Pet_ID) REFERENCES Pets(Pet_ID),
     FOREIGN KEY (Adopter_Id) REFERENCES Adopters(Adopter_Id)
 );
+
+CREATE TABLE IF NOT EXISTS Donations (
+    Donation_ID    INTEGER PRIMARY KEY AUTOINCREMENT,
+    Adopter_Id     INTEGER,
+    Donor_Name     TEXT,
+    Donor_Email    TEXT,
+    Amount         REAL NOT NULL,
+    Donation_Date  TEXT NOT NULL,
+    Payment_Method TEXT,
+    Purpose        TEXT,
+    Notes          TEXT,
+    Recorded_By    TEXT,
+    Status         TEXT NOT NULL DEFAULT 'Confirmed',
+    FOREIGN KEY (Adopter_Id) REFERENCES Adopters(Adopter_Id)
+);
 """
 
 
@@ -112,6 +127,24 @@ def main():
         cur.execute("ALTER TABLE Pets ADD COLUMN Requested_By INTEGER REFERENCES Adopters(Adopter_Id)")
     else:
         print("Pets.Requested_By already present, nothing to migrate.")
+
+    # 3. Migrate an existing Donations table that predates the invoice
+    #    feature: add the Donor_Email column used to email a receipt to
+    #    walk-in donors who aren't registered Adopters.
+    if not column_exists(cur, "Donations", "Donor_Email"):
+        print("Migrating: adding Donations.Donor_Email ...")
+        cur.execute("ALTER TABLE Donations ADD COLUMN Donor_Email TEXT")
+    else:
+        print("Donations.Donor_Email already present, nothing to migrate.")
+
+    # 4. Migrate an existing Donations table that predates the
+    #    Pending/Confirmed workflow: add Status, defaulting existing rows
+    #    to Confirmed since they were already treated as real donations.
+    if not column_exists(cur, "Donations", "Status"):
+        print("Migrating: adding Donations.Status ...")
+        cur.execute("ALTER TABLE Donations ADD COLUMN Status TEXT NOT NULL DEFAULT 'Confirmed'")
+    else:
+        print("Donations.Status already present, nothing to migrate.")
 
     conn.commit()
     conn.close()
