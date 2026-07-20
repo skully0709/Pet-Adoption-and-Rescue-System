@@ -9,7 +9,10 @@ import sqlite3
 import hashlib
 import os
 import random
+import re
 import smtplib
+import bcrypt
+from datetime import datetime, timedelta
 from email.mime.text import MIMEText
 from dotenv import load_dotenv
 
@@ -33,6 +36,23 @@ ROLE_PERMISSIONS = {
     "admin": [1, 2, 3, 4, 5, 6],
     "adopter": [1, 2, 3, 4, 5],
 }
+
+OTP_LENGTH = 6
+OTP_VALIDITY_MINUTES = 5
+OTP_MAX_ATTEMPTS = 3
+
+BCRYPT_PREFIXES = ("$2a$", "$2b$", "$2y$")
+
+EMAIL_PATTERN = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
+SPECIAL_CHAR_PATTERN = re.compile(r"[!@#$%^&*()\-_=+\[\]{}|;:'\",.<>/?`~\\]")
+
+# Shared condition for "actually available" - a pet only counts if its
+# status says Available AND its health status isn't a medical-ineligibility
+# flag, so listings stay correct even if the two ever fall out of sync.
+AVAILABLE_SQL = (
+    "Adoption_Status = 'Available' "
+    "AND (Health_Status IS NULL OR Health_Status NOT LIKE 'Medically Ineligible%')"
+)
 
 
 def get_connection():
@@ -63,15 +83,31 @@ def get_connection():
 
 
 def hash_password(password):
-    return hashlib.sha256(password.encode()).hexdigest()
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(password, hashed):
-    return hash_password(password) == hashed
+    if not password or not hashed:
+        return False
+
+    if hashed.startswith(BCRYPT_PREFIXES):
+        try:
+            return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
+        except (ValueError, TypeError):
+            return False
+
+    # Legacy SHA-256 hash from before the bcrypt switch. Still verified so
+    # existing accounts keep working; login() upgrades it to bcrypt on the
+    # next successful sign-in.
+    return hashlib.sha256(password.encode()).hexdigest() == hashed
+
+
+def needs_rehash(hashed):
+    return not (hashed or "").startswith(BCRYPT_PREFIXES)
 
 
 def is_valid_email(email):
-    return "@" in email and "." in email
+    return bool(email) and bool(EMAIL_PATTERN.match(email.strip()))
 
 
 def is_valid_phone(phone):
@@ -79,13 +115,43 @@ def is_valid_phone(phone):
 
 
 def is_strong_password(password):
-    has_letter = any(c.isalpha() for c in password)
-    has_digit = any(c.isdigit() for c in password)
-    return len(password) >= 8 and has_letter and has_digit
+    """Returns (True, "") if `password` satisfies every strength rule,
+    otherwise (False, "reason for failure")."""
+    if not password or len(password) < 8:
+        return False, "Password must be at least 8 characters long."
+    if not re.search(r"[A-Z]", password):
+        return False, "Password must contain at least one uppercase letter."
+    if not re.search(r"[a-z]", password):
+        return False, "Password must contain at least one lowercase letter."
+    if not re.search(r"[0-9]", password):
+        return False, "Password must contain at least one number."
+    if not SPECIAL_CHAR_PATTERN.search(password):
+        return False, "Password must contain at least one special character."
+    return True, ""
+
+
+def is_valid_username(username):
+    return bool(re.fullmatch(r"[A-Za-z0-9_]{3,20}", username))
+
+
+def is_medically_ineligible(health_status):
+    return bool(health_status) and health_status.startswith("Medically Ineligible")
+
+
+def get_non_empty_input(prompt):
+    while True:
+        value = input(prompt).strip()
+        if value:
+            return value
+        print("This field can't be empty.")
+
+
+def pause():
+    input("\nPress Enter to continue...")
 
 
 def generate_code():
-    return str(random.randint(1000, 9999))
+    return "".join(str(random.randint(0, 9)) for _ in range(OTP_LENGTH))
 
 
 def send_verification_email(to_email, code):
@@ -97,7 +163,10 @@ def send_verification_email(to_email, code):
         )
         return
 
-    message = MIMEText(f"Your verification code is: {code}")
+    message = MIMEText(
+        f"Your verification code is: {code}\n"
+        f"This code expires in {OTP_VALIDITY_MINUTES} minutes."
+    )
     message["Subject"] = "Pet Adoption System - Verification Code"
     message["From"] = SENDER_EMAIL
     message["To"] = to_email
@@ -110,6 +179,57 @@ def send_verification_email(to_email, code):
         print(f"Verification code sent to {to_email}.")
     except Exception as e:
         print(f"Could not send email ({e}).")
+
+
+def verify_with_otp(email):
+    """Sends a verification code to `email` and walks the user through a
+    numbered menu to enter it, request a fresh one, or cancel - so a resend
+    never requires retyping anything else. Returns True once the right code
+    is entered, False on cancel, expiry, or too many wrong attempts."""
+    code = generate_code()
+    expiry_time = datetime.now() + timedelta(minutes=OTP_VALIDITY_MINUTES)
+    send_verification_email(email, code)
+    print(f"OTP expires in {OTP_VALIDITY_MINUTES} minutes.")
+    attempts = 0
+
+    while True:
+        if datetime.now() > expiry_time:
+            print("\nOTP has expired.")
+            return False
+
+        print("\n========== EMAIL VERIFICATION ==========")
+        print("1. Enter OTP")
+        print("2. Resend OTP")
+        print("3. Cancel")
+        choice = input("Enter Choice : ").strip()
+
+        if choice == "1":
+            entered = input("Enter OTP : ").strip()
+
+            if entered == code:
+                print("\nEmail Verified Successfully.\n")
+                return True
+
+            attempts += 1
+            remaining = OTP_MAX_ATTEMPTS - attempts
+            if remaining > 0:
+                print(f"\nIncorrect OTP. Attempts Remaining : {remaining}")
+            else:
+                print("\nMaximum attempts exceeded.")
+                return False
+
+        elif choice == "2":
+            code = generate_code()
+            expiry_time = datetime.now() + timedelta(minutes=OTP_VALIDITY_MINUTES)
+            send_verification_email(email, code)
+            print(f"\nA new OTP has been sent. It expires in {OTP_VALIDITY_MINUTES} minutes.")
+
+        elif choice == "3":
+            print("\nVerification Cancelled.")
+            return False
+
+        else:
+            print("\nInvalid Choice.")
 
 
 def log_activity(username, role, action):
@@ -153,6 +273,42 @@ def username_or_email_exists(username, email):
             f"SELECT 1 FROM {table} WHERE Username = ? OR Email = ?",
             (username, email),
         )
+        if cur.fetchone():
+            conn.close()
+            return True
+    conn.close()
+    return False
+
+
+def email_exists(email):
+    conn = get_connection()
+    cur = conn.cursor()
+    for table in ("Adopters", "Administrators"):
+        cur.execute(f"SELECT 1 FROM {table} WHERE Email = ?", (email,))
+        if cur.fetchone():
+            conn.close()
+            return True
+    conn.close()
+    return False
+
+
+def username_exists(username):
+    conn = get_connection()
+    cur = conn.cursor()
+    for table in ("Adopters", "Administrators"):
+        cur.execute(f"SELECT 1 FROM {table} WHERE Username = ?", (username,))
+        if cur.fetchone():
+            conn.close()
+            return True
+    conn.close()
+    return False
+
+
+def phone_exists(phone):
+    conn = get_connection()
+    cur = conn.cursor()
+    for table in ("Adopters", "Administrators"):
+        cur.execute(f"SELECT 1 FROM {table} WHERE Phone = ?", (phone,))
         if cur.fetchone():
             conn.close()
             return True
