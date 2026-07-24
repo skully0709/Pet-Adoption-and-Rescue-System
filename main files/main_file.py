@@ -7,12 +7,13 @@ Contains all functions: registration, login, profile, dashboards.
 Run the system with run.py, not this file.
 """
 
-from tabulate import tabulate
+import ui
+from ui import console
 
 from db_functions import (
     get_connection, hash_password, verify_password, needs_rehash, is_valid_email,
     is_valid_phone, is_strong_password, is_valid_username,
-    verify_with_otp, get_non_empty_input, pause,
+    verify_with_otp, get_non_empty_input,
     log_activity, table_name, id_column, find_user,
     email_exists, username_exists, phone_exists,
 )
@@ -24,6 +25,7 @@ from adoption_transaction import adopter_adoption_dashboard, admin_adoption_dash
 from donations import adopter_donation_dashboard, admin_donation_dashboard
 from reports_generation import open_dashboard
 from notifications import admin_notifications_menu, adopter_notifications_menu
+from pet_assistant import ai_assistant_chat
 
 
 # ---------------------------------------------------------------------
@@ -31,13 +33,15 @@ from notifications import admin_notifications_menu, adopter_notifications_menu
 # ---------------------------------------------------------------------
 
 def main_menu():
-    print("\n===== PET ADOPTION & RESCUE MANAGEMENT SYSTEM =====")
-    print("1. Login as Adopter")
-    print("2. Login as Administrator")
-    print("3. Create Account")
-    print("4. Forgot Password")
-    print("5. Exit")
-    choice = input("Select an option: ").strip()
+    ui.app_banner()
+    choice = ui.menu("Main Menu", [
+        ("1", "Login as Adopter"),
+        ("2", "Login as Administrator"),
+        ("3", "Create Account"),
+        ("4", "Forgot Password"),
+        ("5", "Ask the AI Pet Assistant"),
+        ("6", "Exit"),
+    ])
 
     try:
         match choice:
@@ -48,17 +52,19 @@ def main_menu():
             case "3":
                 register_adopter()
             case "4":
-                role = input("Reset password for (adopter/admin): ").strip().lower()
+                role = ui.ask("Reset password for (adopter/admin)").strip().lower()
                 forgot_password(role)
             case "5":
-                print("Goodbye.")
+                ai_assistant_chat(user=None)
+            case "6":
+                ui.panel("Goodbye. Thank you for helping pets find homes.", style="brand")
                 return
             case _:
-                print("Invalid option.")
+                ui.error("Invalid option.")
     except KeyboardInterrupt:
-        print("\n\nInterrupted. Returning to the main menu...")
+        ui.warn("\nInterrupted. Returning to the main menu...")
     except Exception as e:
-        print(f"An unexpected error occurred: {e}")
+        ui.error(f"An unexpected error occurred: {e}")
 
     main_menu()
 
@@ -68,47 +74,47 @@ def main_menu():
 # ---------------------------------------------------------------------
 
 def register_adopter():
-    print("\n-- Adopter Registration --")
+    ui.header("Adopter Registration")
     full_name = get_non_empty_input("Full Name: ")
 
     while True:
         email = get_non_empty_input("Email Address: ")
         if not is_valid_email(email):
-            print("Invalid email format."); continue
+            ui.error("Invalid email format."); continue
         if email_exists(email):
-            print("An account with this email already exists."); continue
+            ui.error("An account with this email already exists."); continue
         break
 
     while True:
         phone = get_non_empty_input("Phone Number (10 digits): ")
         if not is_valid_phone(phone):
-            print("Invalid phone number. It must be exactly 10 digits."); continue
+            ui.error("Invalid phone number. It must be exactly 10 digits."); continue
         if phone_exists(phone):
-            print("An account with this phone number already exists."); continue
+            ui.error("An account with this phone number already exists."); continue
         break
 
-    location = input("Location/Address: ").strip()
+    location = ui.ask("Location/Address", default="").strip()
 
     while True:
         username = get_non_empty_input("Choose a Username: ")
         if not is_valid_username(username):
-            print("Usernames must be 3-20 characters: letters, numbers, or underscores only."); continue
+            ui.error("Usernames must be 3-20 characters: letters, numbers, or underscores only."); continue
         if username_exists(username):
-            print("That username is already taken."); continue
+            ui.error("That username is already taken."); continue
         break
 
     while True:
         password = get_non_empty_input("Set a Password: ")
         strong, reason = is_strong_password(password)
         if not strong:
-            print(reason); continue
+            ui.error(reason); continue
         confirm = get_non_empty_input("Confirm Password: ")
         if password != confirm:
-            print("Passwords do not match."); continue
+            ui.error("Passwords do not match."); continue
         break
 
     if not verify_with_otp(email):
-        print("Verification failed. Registration cancelled."); return
+        ui.error("Verification failed. Registration cancelled."); return
 
     conn = get_connection()
     cur = conn.cursor()
@@ -121,7 +127,7 @@ def register_adopter():
     conn.close()
 
     log_activity(username, "adopter", "Account registered")
-    print(f"Registration successful! Welcome, {full_name}.")
+    ui.success(f"Registration successful! Welcome, {full_name}.")
 
 
 # ---------------------------------------------------------------------
@@ -129,17 +135,17 @@ def register_adopter():
 # ---------------------------------------------------------------------
 
 def login(role):
-    print(f"\n-- {role.capitalize()} Login --")
+    ui.header(f"{role.capitalize()} Login", icon="🔐")
     identifier = get_non_empty_input("Username or Email: ")
     password = get_non_empty_input("Password: ")
 
     user = find_user(identifier, role)
     if not user:
-        print("Account not found."); return
+        ui.error("Account not found."); return
     if user["Status"] == "inactive":
-        print("This account is deactivated."); return
+        ui.error("This account is deactivated."); return
     if not verify_password(password, user["Password_Hash"]):
-        print("Incorrect password."); return
+        ui.error("Incorrect password."); return
 
     if needs_rehash(user["Password_Hash"]):
         new_hash = hash_password(password)
@@ -151,10 +157,10 @@ def login(role):
         user["Password_Hash"] = new_hash
 
     if not verify_with_otp(user["Email"]):
-        print("Verification failed. Login cancelled."); return
+        ui.error("Verification failed. Login cancelled."); return
 
     log_activity(user["Username"], role, "Logged in")
-    print(f"\nLogin successful. Welcome, {user['Full_Name']}!")
+    ui.success(f"Login successful. Welcome, {user['Full_Name']}!")
 
     if role == "admin":
         admin_dashboard(user)
@@ -167,38 +173,38 @@ def login(role):
 # ---------------------------------------------------------------------
 
 def view_profile(user):
-    rows = [
-        ["Full Name", user["Full_Name"]],
-        ["Email", user["Email"]],
-        ["Phone", user["Phone"]],
-        ["Location", user.get("Location", "-")],
-        ["Username", user["Username"]],
-        ["Status", user["Status"]],
-    ]
-    print(tabulate(rows, headers=["Field", "Value"], tablefmt="grid"))
+    ui.key_value_panel([
+        ("Full Name", user["Full_Name"]),
+        ("Email", user["Email"]),
+        ("Phone", user["Phone"]),
+        ("Location", user.get("Location", "-")),
+        ("Username", user["Username"]),
+        ("Status", user["Status"]),
+    ], title="Profile")
 
 
 def edit_profile(user, role):
-    print("\n-- Edit Profile (leave blank to keep current value) --")
-    full_name = input(f"Full Name [{user['Full_Name']}]: ").strip() or user["Full_Name"]
+    ui.header("Edit Profile", icon="✏️")
+    console.print("[muted]Leave a field blank to keep its current value.[/muted]\n")
+    full_name = ui.ask("Full Name", default=user["Full_Name"])
 
     while True:
-        email = input(f"Email [{user['Email']}]: ").strip() or user["Email"]
+        email = ui.ask("Email", default=user["Email"])
         if not is_valid_email(email):
-            print("Invalid email format."); continue
+            ui.error("Invalid email format."); continue
         if email != user["Email"] and email_exists(email):
-            print("That email is already in use by another account."); continue
+            ui.error("That email is already in use by another account."); continue
         break
 
     while True:
-        phone = input(f"Phone [{user['Phone']}]: ").strip() or user["Phone"]
+        phone = ui.ask("Phone", default=user["Phone"])
         if not is_valid_phone(phone):
-            print("Invalid phone number. It must be exactly 10 digits."); continue
+            ui.error("Invalid phone number. It must be exactly 10 digits."); continue
         if phone != user["Phone"] and phone_exists(phone):
-            print("That phone number is already in use by another account."); continue
+            ui.error("That phone number is already in use by another account."); continue
         break
 
-    location = input(f"Location [{user.get('Location', '-')}]: ").strip() or user.get("Location", "")
+    location = ui.ask("Location", default=user.get("Location", "") or "")
 
     conn = get_connection()
     cur = conn.cursor()
@@ -217,7 +223,7 @@ def edit_profile(user, role):
 
     user.update({"Full_Name": full_name, "Email": email, "Phone": phone, "Location": location})
     log_activity(user["Username"], role, "Profile updated")
-    print("Profile updated successfully.")
+    ui.success("Profile updated successfully.")
     return user
 
 
@@ -228,16 +234,16 @@ def edit_profile(user, role):
 def change_password(user, role):
     current = get_non_empty_input("Current Password: ")
     if not verify_password(current, user["Password_Hash"]):
-        print("Current password is incorrect."); return
+        ui.error("Current password is incorrect."); return
 
     while True:
         new_pw = get_non_empty_input("New Password: ")
         strong, reason = is_strong_password(new_pw)
         if not strong:
-            print(reason); continue
+            ui.error(reason); continue
         confirm = get_non_empty_input("Confirm New Password: ")
         if new_pw != confirm:
-            print("Passwords do not match."); continue
+            ui.error("Passwords do not match."); continue
         break
 
     new_hash = hash_password(new_pw)
@@ -252,26 +258,26 @@ def change_password(user, role):
 
     user["Password_Hash"] = new_hash
     log_activity(user["Username"], role, "Password changed")
-    print("Password changed successfully.")
+    ui.success("Password changed successfully.")
 
 
 def forgot_password(role):
     identifier = get_non_empty_input("Enter your registered Username or Email: ")
     user = find_user(identifier, role)
     if not user:
-        print("No matching account found."); return
+        ui.error("No matching account found."); return
 
     if not verify_with_otp(user["Email"]):
-        print("Verification failed."); return
+        ui.error("Verification failed."); return
 
     while True:
         new_pw = get_non_empty_input("Enter New Password: ")
         strong, reason = is_strong_password(new_pw)
         if not strong:
-            print(reason); continue
+            ui.error(reason); continue
         confirm = get_non_empty_input("Confirm New Password: ")
         if new_pw != confirm:
-            print("Passwords do not match."); continue
+            ui.error("Passwords do not match."); continue
         break
 
     conn = get_connection()
@@ -284,7 +290,7 @@ def forgot_password(role):
     conn.close()
 
     log_activity(user["Username"], role, "Password reset via recovery")
-    print("Password reset successful. You can now log in.")
+    ui.success("Password reset successful. You can now log in.")
 
 
 # ---------------------------------------------------------------------
@@ -292,10 +298,10 @@ def forgot_password(role):
 # ---------------------------------------------------------------------
 
 def elevate_to_admin(admin_user):
-    username = input("Enter the username of the Adopter to elevate: ").strip()
+    username = ui.ask("Enter the username of the Adopter to elevate").strip()
     target = find_user(username, "adopter")
     if not target:
-        print("Adopter not found."); return
+        ui.error("Adopter not found."); return
 
     conn = get_connection()
     cur = conn.cursor()
@@ -310,35 +316,35 @@ def elevate_to_admin(admin_user):
     conn.close()
 
     log_activity(admin_user["Username"], "admin", f"Elevated {username} to Admin")
-    print(f"{target['Full_Name']} has been elevated to Administrator.")
+    ui.success(f"{target['Full_Name']} has been elevated to Administrator.")
 
 
 def create_admin_directly(admin_user):
-    print("\n-- Register New Administrator --")
+    ui.header("Register New Administrator", icon="🛡️")
     full_name = get_non_empty_input("Full Name: ")
 
     while True:
         email = get_non_empty_input("Email Address: ")
         if not is_valid_email(email):
-            print("Invalid email format."); continue
+            ui.error("Invalid email format."); continue
         if email_exists(email):
-            print("An account with this email already exists."); continue
+            ui.error("An account with this email already exists."); continue
         break
 
     while True:
         phone = get_non_empty_input("Phone Number (10 digits): ")
         if not is_valid_phone(phone):
-            print("Invalid phone number. It must be exactly 10 digits."); continue
+            ui.error("Invalid phone number. It must be exactly 10 digits."); continue
         if phone_exists(phone):
-            print("An account with this phone number already exists."); continue
+            ui.error("An account with this phone number already exists."); continue
         break
 
     while True:
         username = get_non_empty_input("Username: ")
         if not is_valid_username(username):
-            print("Usernames must be 3-20 characters: letters, numbers, or underscores only."); continue
+            ui.error("Usernames must be 3-20 characters: letters, numbers, or underscores only."); continue
         if username_exists(username):
-            print("That username is already taken."); continue
+            ui.error("That username is already taken."); continue
         break
 
     while True:
@@ -346,7 +352,7 @@ def create_admin_directly(admin_user):
         strong, reason = is_strong_password(password)
         if strong:
             break
-        print(reason)
+        ui.error(reason)
 
     conn = get_connection()
     cur = conn.cursor()
@@ -359,7 +365,7 @@ def create_admin_directly(admin_user):
     conn.close()
 
     log_activity(admin_user["Username"], "admin", f"Created new admin {username}")
-    print(f"Administrator '{full_name}' created successfully.")
+    ui.success(f"Administrator '{full_name}' created successfully.")
 
 
 # ---------------------------------------------------------------------
@@ -376,13 +382,13 @@ def set_account_status(username, role, new_status):
     conn.commit()
     conn.close()
     log_activity(username, role, f"Account set to {new_status}")
-    print(f"Account '{username}' is now {new_status}.")
+    ui.success(f"Account '{username}' is now {new_status}.")
 
 
 def delete_account(user, role):
-    confirm = input(f"Type 'DELETE' to permanently delete account '{user['Username']}': ").strip()
+    confirm = ui.ask(f"Type 'DELETE' to permanently delete account '{user['Username']}'").strip()
     if confirm != "DELETE":
-        print("Deletion cancelled."); return False
+        ui.warn("Deletion cancelled."); return False
 
     conn = get_connection()
     cur = conn.cursor()
@@ -391,7 +397,7 @@ def delete_account(user, role):
     conn.close()
 
     log_activity(user["Username"], role, "Account deleted")
-    print("Account deleted successfully.")
+    ui.success("Account deleted successfully.")
     return True
 
 
@@ -404,10 +410,7 @@ def view_activity_log(username):
     )
     rows = cur.fetchall()
     conn.close()
-
-    if not rows:
-        print("No activity recorded yet."); return
-    print(tabulate(rows, headers=["Timestamp", "Action"], tablefmt="grid"))
+    ui.table(["Timestamp", "Action"], rows, title="Activity Log", empty_msg="No activity recorded yet.")
 
 
 def list_users(role):
@@ -416,10 +419,8 @@ def list_users(role):
     cur.execute(f"SELECT {id_column(role)}, Full_Name, Email, Username, Status FROM {table_name(role)}")
     rows = cur.fetchall()
     conn.close()
-
-    if not rows:
-        print(f"No {role}s found."); return
-    print(tabulate(rows, headers=["ID", "Full Name", "Email", "Username", "Status"], tablefmt="grid"))
+    ui.table(["ID", "Full Name", "Email", "Username", "Status"], rows,
+              title=f"All {role.capitalize()}s", empty_msg=f"No {role}s found.")
 
 
 # =======================================================================
@@ -428,12 +429,13 @@ def list_users(role):
 
 def adopter_dashboard(user):
     while True:
-        print(f"\n===== ADOPTER DASHBOARD ({user['Full_Name']}) =====")
-        print("1. My Account")
-        print("2. Pets & Adoption")
-        print("3. Donations")
-        print("4. Logout")
-        choice = input("Select an option: ").strip()
+        choice = ui.menu(f"Adopter Dashboard — {user['Full_Name']}", [
+            ("1", "My Account"),
+            ("2", "Pets & Adoption"),
+            ("3", "Donations"),
+            ("4", "Ask the AI Pet Assistant"),
+            ("5", "Logout"),
+        ])
 
         try:
             match choice:
@@ -445,26 +447,28 @@ def adopter_dashboard(user):
                 case "3":
                     adopter_donation_dashboard(user)
                 case "4":
-                    print("Logged out.")
+                    ai_assistant_chat(user, role="adopter")
+                case "5":
+                    ui.panel("Logged out. See you soon!", style="brand")
                     return
                 case _:
-                    print("Invalid option.")
+                    ui.error("Invalid option.")
         except Exception as e:
-            print(f"An unexpected error occurred: {e}")
-        pause()
+            ui.error(f"An unexpected error occurred: {e}")
+        ui.pause()
 
 
 def adopter_account_menu(user):
     while True:
-        print(f"\n--- My Account ({user['Full_Name']}) ---")
-        print("1. View Profile")
-        print("2. Edit Profile")
-        print("3. Change Password")
-        print("4. View My Activity Log")
-        print("5. Deactivate My Account")
-        print("6. Delete My Account")
-        print("7. Back")
-        choice = input("Select an option: ").strip()
+        choice = ui.menu(f"My Account — {user['Full_Name']}", [
+            ("1", "View Profile"),
+            ("2", "Edit Profile"),
+            ("3", "Change Password"),
+            ("4", "View My Activity Log"),
+            ("5", "Deactivate My Account"),
+            ("6", "Delete My Account"),
+            ("7", "Back"),
+        ])
 
         try:
             match choice:
@@ -477,29 +481,30 @@ def adopter_account_menu(user):
                 case "4":
                     view_activity_log(user["Username"])
                 case "5":
-                    set_account_status(user["Username"], "adopter", "inactive")
-                    return "deleted"
+                    if ui.confirm("Deactivate your account?"):
+                        set_account_status(user["Username"], "adopter", "inactive")
+                        return "deleted"
                 case "6":
                     if delete_account(user, "adopter"):
                         return "deleted"
                 case "7":
                     return
                 case _:
-                    print("Invalid option.")
+                    ui.error("Invalid option.")
         except Exception as e:
-            print(f"An unexpected error occurred: {e}")
-        pause()
+            ui.error(f"An unexpected error occurred: {e}")
+        ui.pause()
 
 
 def adopter_pets_menu(user):
     while True:
-        print("\n--- Pets & Adoption ---")
-        print("1. Browse / Search Available Pets ")
-        print("2. View Pet Vaccination Records ")
-        print("3. Request Adoption / My History ")
-        print("4. Notifications & Vet Locator ")
-        print("5. Back")
-        choice = input("Select an option: ").strip()
+        choice = ui.menu("Pets & Adoption", [
+            ("1", "Browse / Search Available Pets"),
+            ("2", "View Pet Vaccination Records"),
+            ("3", "Request Adoption / My History"),
+            ("4", "Notifications & Vet Locator"),
+            ("5", "Back"),
+        ])
 
         try:
             match choice:
@@ -514,10 +519,10 @@ def adopter_pets_menu(user):
                 case "5":
                     return
                 case _:
-                    print("Invalid option.")
+                    ui.error("Invalid option.")
         except Exception as e:
-            print(f"An unexpected error occurred: {e}")
-        pause()
+            ui.error(f"An unexpected error occurred: {e}")
+        ui.pause()
 
 
 # =======================================================================
@@ -526,15 +531,16 @@ def adopter_pets_menu(user):
 
 def admin_dashboard(user):
     while True:
-        print(f"\n===== ADMIN DASHBOARD ({user['Full_Name']}) =====")
-        print("1. My Account")
-        print("2. User Management")
-        print("3. Pets, Medical & Adoptions")
-        print("4. Donation Management")
-        print("5. Analytics Dashboard")
-        print("6. Notifications, Vet Directory & Reminders")
-        print("7. Logout")
-        choice = input("Select an option: ").strip()
+        choice = ui.menu(f"Admin Dashboard — {user['Full_Name']}", [
+            ("1", "My Account"),
+            ("2", "User Management"),
+            ("3", "Pets, Medical & Adoptions"),
+            ("4", "Donation Management"),
+            ("5", "Analytics Dashboard"),
+            ("6", "Notifications, Vet Directory & Reminders"),
+            ("7", "Ask the AI Pet Assistant"),
+            ("8", "Logout"),
+        ])
 
         try:
             match choice:
@@ -551,24 +557,26 @@ def admin_dashboard(user):
                 case "6":
                     admin_notifications_menu(user)
                 case "7":
-                    print("Logged out.")
+                    ai_assistant_chat(user, role="admin")
+                case "8":
+                    ui.panel("Logged out. See you soon!", style="brand")
                     return
                 case _:
-                    print("Invalid option.")
+                    ui.error("Invalid option.")
         except Exception as e:
-            print(f"An unexpected error occurred: {e}")
-        pause()
+            ui.error(f"An unexpected error occurred: {e}")
+        ui.pause()
 
 
 def admin_account_menu(user):
     while True:
-        print(f"\n--- My Account ({user['Full_Name']}) ---")
-        print("1. View Profile")
-        print("2. Edit Profile")
-        print("3. Change Password")
-        print("4. View My Activity Log")
-        print("5. Back")
-        choice = input("Select an option: ").strip()
+        choice = ui.menu(f"My Account — {user['Full_Name']}", [
+            ("1", "View Profile"),
+            ("2", "Edit Profile"),
+            ("3", "Change Password"),
+            ("4", "View My Activity Log"),
+            ("5", "Back"),
+        ])
 
         try:
             match choice:
@@ -583,22 +591,22 @@ def admin_account_menu(user):
                 case "5":
                     return user
                 case _:
-                    print("Invalid option.")
+                    ui.error("Invalid option.")
         except Exception as e:
-            print(f"An unexpected error occurred: {e}")
-        pause()
+            ui.error(f"An unexpected error occurred: {e}")
+        ui.pause()
 
 
 def admin_user_management_menu(user):
     while True:
-        print(f"\n--- User Management ({user['Full_Name']}) ---")
-        print("1. Elevate Adopter to Admin")
-        print("2. Register New Admin Directly")
-        print("3. View All Adopters")
-        print("4. View All Admins")
-        print("5. Activate/Deactivate a User")
-        print("6. Back")
-        choice = input("Select an option: ").strip()
+        choice = ui.menu(f"User Management — {user['Full_Name']}", [
+            ("1", "Elevate Adopter to Admin"),
+            ("2", "Register New Admin Directly"),
+            ("3", "View All Adopters"),
+            ("4", "View All Admins"),
+            ("5", "Activate/Deactivate a User"),
+            ("6", "Back"),
+        ])
 
         try:
             match choice:
@@ -612,27 +620,27 @@ def admin_user_management_menu(user):
                     list_users("admin")
                 case "5":
                     target = get_non_empty_input("Username to update: ")
-                    target_role = input("Role (adopter/admin): ").strip().lower()
-                    action = input("Activate or Deactivate? (a/d): ").strip().lower()
+                    target_role = ui.ask("Role (adopter/admin)").strip().lower()
+                    action = ui.ask("Activate or Deactivate? (a/d)").strip().lower()
                     set_account_status(target, target_role, "active" if action == "a" else "inactive")
                 case "6":
                     return
                 case _:
-                    print("Invalid option.")
+                    ui.error("Invalid option.")
         except Exception as e:
-            print(f"An unexpected error occurred: {e}")
-        pause()
+            ui.error(f"An unexpected error occurred: {e}")
+        ui.pause()
 
 
 def admin_pets_menu(user):
     while True:
-        print(f"\n--- Pets, Medical & Adoptions ({user['Full_Name']}) ---")
-        print("1. Manage Pet Inventory  ")
-        print("2. Search Pets    ")
-        print("3. Manage Vaccination Records ")
-        print("4. Process Adoption Requests  ")
-        print("5. Back")
-        choice = input("Select an option: ").strip()
+        choice = ui.menu(f"Pets, Medical & Adoptions — {user['Full_Name']}", [
+            ("1", "Manage Pet Inventory"),
+            ("2", "Search Pets"),
+            ("3", "Manage Vaccination Records"),
+            ("4", "Process Adoption Requests"),
+            ("5", "Back"),
+        ])
 
         try:
             match choice:
@@ -647,7 +655,7 @@ def admin_pets_menu(user):
                 case "5":
                     return
                 case _:
-                    print("Invalid option.")
+                    ui.error("Invalid option.")
         except Exception as e:
-            print(f"An unexpected error occurred: {e}")
-        pause()
+            ui.error(f"An unexpected error occurred: {e}")
+        ui.pause()

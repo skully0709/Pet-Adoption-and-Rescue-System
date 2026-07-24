@@ -12,6 +12,7 @@ Usage:
 
 import sqlite3
 from db_functions import DB_NAME
+from ui import console
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS Donations (
@@ -45,23 +46,23 @@ def main():
     # Migrate a Donations table created before Donor_Email existed - adds
     # the column without touching any existing rows.
     if not column_exists(cur, "Donations", "Donor_Email"):
-        print("Migrating: adding Donations.Donor_Email ...")
+        console.print("[info]" + "Migrating: adding Donations.Donor_Email ..." + "[/info]")
         cur.execute("ALTER TABLE Donations ADD COLUMN Donor_Email TEXT")
     else:
-        print("Donations.Donor_Email already present, nothing to migrate.")
+        console.print("[info]" + "Donations.Donor_Email already present, nothing to migrate." + "[/info]")
 
     # Migrate a Donations table created before Status existed. Existing
     # rows predate the Pending/Confirmed workflow, so they're marked
     # Confirmed (they were already treated as real donations).
     if not column_exists(cur, "Donations", "Status"):
-        print("Migrating: adding Donations.Status ...")
+        console.print("[info]" + "Migrating: adding Donations.Status ..." + "[/info]")
         cur.execute("ALTER TABLE Donations ADD COLUMN Status TEXT NOT NULL DEFAULT 'Confirmed'")
     else:
-        print("Donations.Status already present, nothing to migrate.")
+        console.print("[info]" + "Donations.Status already present, nothing to migrate." + "[/info]")
 
     conn.commit()
     conn.close()
-    print(f"Database '{DB_NAME}' is ready - Donations table is in place.")
+    console.print("[info]" + f"Database '{DB_NAME}' is ready - Donations table is in place." + "[/info]")
 
 
 if __name__ == "__main__":

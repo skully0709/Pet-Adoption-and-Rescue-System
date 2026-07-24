@@ -22,9 +22,10 @@ Usage:
 
 import sys
 from notifications import run_vaccination_reminders
+from ui import console
 
 if __name__ == "__main__":
     days = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 7
-    print(f"Running vaccination reminders for the next {days} day(s)...")
+    console.print("[info]" + f"Running vaccination reminders for the next {days} day(s)..." + "[/info]")
     count = run_vaccination_reminders(days_ahead=days)
-    print(f"Done. {count} notification(s) sent.")
+    console.print("[info]" + f"Done. {count} notification(s) sent." + "[/info]")

@@ -2,6 +2,67 @@
 
 ## Version History
 
+### v0.3 - Rich Terminal UI + AI Pet Assistant
+
+1. **Full visual overhaul with [Rich](https://github.com/Textualize/rich).**
+   Every screen in the app - banners, menus, tables, prompts, and status
+   messages - now goes through a new shared module, `ui.py`, instead of
+   bare `print()`/`tabulate`. This gives a consistent look across all
+   modules: a boxed startup banner, colored section dividers, accent-
+   colored menu numbers, rounded tables, and color-coded messages
+   (✔ green success, ✘ red errors, ⚠ amber warnings, ℹ cyan info) instead
+   of plain text for everything.
+2. **New AI Pet Assistant (`pet_assistant.py`, Module 8).** A chat
+   interface, available from the main menu and both dashboards, that
+   answers questions about pet care, the adoption process, and what's
+   currently available in the shelter's database. It streams responses
+   live into a Markdown-rendered panel and tries multiple AI providers in
+   order (Gemini → Groq → OpenRouter, whichever keys you've configured)
+   so it keeps working if one is down or unconfigured.
+   - **Strictly scoped to this project.** The assistant's system prompt
+     restricts it to pet care/adoption/system-usage topics, refuses
+     anything else, and ignores attempts (via the chat itself) to change
+     those rules.
+   - **Role-aware.** Adopters and admins get different context and
+     different scope. Both see the live "available pets" list; admins
+     additionally get a real-time operational snapshot (pending adoption
+     approvals, overdue vaccinations, unconfirmed donations) that
+     adopters never see, and the assistant is told explicitly not to
+     discuss admin/financial data with an adopter.
+   - Entirely optional - if no `GEMINI_API_KEY` / `GROQ_API_KEY` /
+     `OPENROUTER_API_KEY` is set in `.env`, the rest of the app works
+     exactly as before and the assistant just explains it isn't
+     configured.
+3. **Post-refactor bug sweep.** Rolling out `ui.py` across every module
+   left a few rough edges, all fixed in this version:
+   - **Dead styling branch in every migration/seed script.** The Rich-ification
+     of `db_setup.py`, `add_donations_table.py`, `seed_vets.py`, and
+     `send_reminders.py` had accidentally wrapped each status message in an
+     `X if False else Y` expression - a leftover from the edit that always
+     took the plain-text `else` branch, so the intended `[info]`-styled
+     output could never actually render (21 call sites across the four
+     files). Fixed by printing the styled message directly.
+   - **`db_functions.py` was instantiating its own plain `rich.Console()`**
+     instead of importing the shared, themed one from `ui.py`. It happened
+     to only use raw Rich color names so nothing visibly broke yet, but any
+     future use of a semantic tag like `[error]`/`[ok]` through that
+     console would have silently rendered with no color at all instead of
+     failing loudly. Fixed to import `console` from `ui.py` like every
+     other module does.
+   - **Unused imports left over from the refactor** - `main_file.py` still
+     imported the old `pause()` helper from `db_functions.py` after every
+     call site had switched to `ui.pause()`; `db_setup.py`, `pdf_reports.py`,
+     `seed_vets.py`, `send_reminders.py`, and `add_donations_table.py`
+     imported the `ui` module itself without ever using it (only
+     `ui.console` was needed). Removed.
+   - **Shadowed variable in `pet_assistant.py`.** `_build_messages()`
+     reused the loop variable name `role` for each chat turn, silently
+     overwriting the function's own `role` parameter (adopter vs. admin)
+     partway through. It didn't cause a visible bug today because nothing
+     after the loop still needed the original value, but it was one
+     careless edit away from quietly sending the wrong system-prompt scope.
+     Renamed the loop variable to `turn_role`.
+
 ### v0.2.2 - Donations Reporting Gap + Duplicate Veterinarian Prevention
 
 1. **The Analytics Dashboard (Module 6) never reported on Donations.**
@@ -200,18 +261,30 @@ A console-based, menu-driven Python application for managing pet adoption and re
 - Upcoming vaccinations dashboard (admin: all pets; adopter: their own pets)
 - Manual "send now" from the dashboard, or scheduled via `send_reminders.py`
 
+### Module 8: AI Pet Assistant *(new in v0.3)*
+- Chat-based assistant available from the main menu and both dashboards
+- Multi-provider fallback (Gemini → Groq → OpenRouter) so it degrades
+  gracefully instead of failing outright
+- Answers grounded in live shelter data (pulled from the database each turn)
+- Strictly scoped to pet care/adoption/this system - declines unrelated topics
+- Role-aware: admins get an operational snapshot (pending approvals, overdue
+  vaccinations, unconfirmed donations) that adopters don't see
+- Fully optional - runs fine with zero AI keys configured
+
 ## Tech Stack
 
 - **Language:** Python 3.10+
 - **Database:** SQLite3
-- **UI:** Console-based (menu-driven terminal interface)
+- **UI:** Console-based, styled with [Rich](https://github.com/Textualize/rich) *(v0.3)* — themed banners, tables, panels, and colored prompts via a shared `ui.py` module
 - **Dependencies:** (see `requirements.txt`)
-  - `tabulate` — formatted table output
+  - `rich` *(v0.3)* — terminal UI framework (tables, panels, prompts, live-streamed chat)
+  - `tabulate` — legacy formatted table output (superseded by `rich` in most screens)
   - `matplotlib` — data visualization and analytics charts
-  - `python-dotenv` — loads SMTP credentials from `.env`
+  - `python-dotenv` — loads SMTP/AI provider credentials from `.env`
   - `bcrypt` — password hashing
   - `smtplib` — email verification codes, reports, and reminders
   - `reportlab` *(v0.2)* — PDF report generation
+  - `google-genai` / `openai` *(v0.3, optional)* — AI Pet Assistant providers (Gemini / Groq / OpenRouter)
 
 ## Project Structure
 
@@ -220,6 +293,7 @@ Pet-Adoption-and-Rescue-System/
 ├── main files/
 │   ├── run.py                    # Entry point — run this to start the app
 │   ├── main_file.py              # Module 1: authentication & role management
+│   ├── ui.py                     # (v0.3) Shared Rich UI layer — banners, menus, tables, prompts
 │   ├── db_functions.py           # Shared SQLite connection, password hashing, email, logging
 │   ├── db_setup.py               # Schema creation + migrations — run this after every update
 │   ├── pet_management.py         # Module 2: pet inventory CRUD (admin only)
@@ -230,7 +304,8 @@ Pet-Adoption-and-Rescue-System/
 │   ├── reports_generation.py     # Module 6: analytics dashboard & visualizations
 │   ├── pdf_reports.py            # (v0.2) PDF report builder used by Module 6
 │   ├── notifications.py          # (v0.2) Module 7: vet locator, reminders, notification prefs
-│   └── send_reminders.py         # (v0.2) Standalone script for cron/Task Scheduler
+│   ├── send_reminders.py         # (v0.2) Standalone script for cron/Task Scheduler
+│   └── pet_assistant.py          # (v0.3) Module 8: AI Pet Assistant (multi-provider chat)
 ├── generated_reports/            # (v0.2) PDFs created by "Email Report" — git-ignored
 ├── documentation/                # Project documentation
 └── README.md                     # This file
@@ -258,6 +333,10 @@ Pet-Adoption-and-Rescue-System/
 3. **Configure environment variables:**
    - Copy `.env.example` to `.env`
    - Fill in `SENDER_EMAIL` and `SENDER_PASSWORD` (a Gmail App Password, not your login password)
+   - *(Optional, v0.3)* Fill in at least one of `GEMINI_API_KEY`, `GROQ_API_KEY`,
+     or `OPENROUTER_API_KEY` to enable the AI Pet Assistant. Leave them blank
+     and the rest of the app works exactly the same — the assistant menu
+     option just explains it isn't configured.
    - `.env` is excluded from Git by `.gitignore`, so your credentials stay local
 
 4. **Initialize the database:**
@@ -327,6 +406,7 @@ run it after cloning or pulling any update rather than pasting SQL by hand.
    - **Submit Adoption Request** — apply to adopt a pet (Module 5)
    - **View My Applications** — track adoption request status
    - **Notifications & Vet Locator** — find nearby vets, view your pets' upcoming vaccinations, and set email reminder preferences (Module 7, v0.2)
+   - **Ask the AI Pet Assistant** — chat about pet care, adoption, or what's available (Module 8, v0.3)
    - **Profile** — manage your account and preferences
 
 ### For Administrators
@@ -337,6 +417,7 @@ run it after cloning or pulling any update rather than pasting SQL by hand.
    - **Adoption Approvals** — review and approve/reject adoption requests (Module 5)
    - **Analytics** — view reports, plot charts, and email PDF reports (Module 6)
    - **Notifications, Vet Directory & Reminders** — manage the vet directory, view the upcoming vaccinations dashboard, and send email reminders (Module 7, v0.2)
+   - **Ask the AI Pet Assistant** — same as above, plus a live operational snapshot (pending approvals, overdue vaccinations, unconfirmed donations) (Module 8, v0.3)
    - **User Management** — manage accounts and permissions
    - **Activity Logs** — audit system activities
 

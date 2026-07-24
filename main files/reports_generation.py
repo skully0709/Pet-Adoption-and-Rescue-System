@@ -6,11 +6,12 @@ Owner: Shaun
 
 import os
 from datetime import date
-from tabulate import tabulate
 import matplotlib.pyplot as plt
 
 from db_functions import get_connection, AVAILABLE_SQL, send_email, is_valid_email, log_activity
 from pdf_reports import build_pdf_report
+import ui
+from ui import console
 
 
 # ---------------------------------------------------------------------
@@ -27,17 +28,17 @@ def view_all_users():
     admins = cur.fetchall()
     conn.close()
 
-    print("\n-- Adopters --")
-    print(tabulate(adopters, headers=["ID", "Full Name", "Email", "Username", "Status"], tablefmt="grid") if adopters else "No adopters found.")
-    print("\n-- Administrators --")
-    print(tabulate(admins, headers=["ID", "Full Name", "Email", "Username", "Status"], tablefmt="grid") if admins else "No administrators found.")
+    ui.section("Adopters")
+    ui.table(["ID", "Full Name", "Email", "Username", "Status"], adopters, empty_msg="No adopters found.")
+    ui.section("Administrators")
+    ui.table(["ID", "Full Name", "Email", "Username", "Status"], admins, empty_msg="No administrators found.")
 
 
 def view_transactions():
     rows = _fetch_transactions()
     if not rows:
-        print("No transactions yet."); return
-    print(tabulate(rows, headers=TRANSACTIONS_HEADERS, tablefmt="grid"))
+        ui.warn("No transactions yet."); return
+    ui.table(TRANSACTIONS_HEADERS, rows)
 
 
 # ---------------------------------------------------------------------
@@ -111,26 +112,26 @@ def _fetch_donations():
 def available_pets_report():
     rows = _fetch_available_pets()
     if not rows:
-        print("No pets currently available."); return
-    print(tabulate(rows, headers=AVAILABLE_PETS_HEADERS, tablefmt="grid"))
+        ui.warn("No pets currently available."); return
+    ui.table(AVAILABLE_PETS_HEADERS, rows)
 
 
 def overdue_vaccinations_report():
     rows = _fetch_overdue_vaccinations()
     if not rows:
-        print("No overdue vaccinations."); return
-    print(tabulate(rows, headers=OVERDUE_VACC_HEADERS, tablefmt="grid"))
+        console.print("No overdue vaccinations."); return
+    ui.table(OVERDUE_VACC_HEADERS, rows)
 
 
 def donations_report():
     rows = _fetch_donations()
     if not rows:
-        print("No donations have been recorded yet."); return
+        ui.success("No donations have been recorded yet."); return
     display = [[r[0], r[1], r[2], f"{r[3]:.2f}", r[4], r[5], r[6]] for r in rows]
-    print(tabulate(display, headers=DONATIONS_HEADERS, tablefmt="grid"))
+    ui.table(DONATIONS_HEADERS, display)
     confirmed_total = sum(r[3] for r in rows if r[6] == "Confirmed")
     pending_total = sum(r[3] for r in rows if r[6] == "Pending")
-    print(f"Confirmed total: {confirmed_total:.2f}" + (f"  |  Pending confirmation: {pending_total:.2f}" if pending_total else ""))
+    console.print(f"Confirmed total: {confirmed_total:.2f}" + (f"  |  Pending confirmation: {pending_total:.2f}" if pending_total else ""))
 
 
 # ---------------------------------------------------------------------
@@ -141,16 +142,16 @@ def _email_report_as_pdf(user, title, headers, rows):
     """Builds a PDF for the given report and emails it to an address the
     admin provides (defaulting to their own account email)."""
     if not rows:
-        print(f"No data to report for '{title}' - nothing generated."); return
+        ui.success(f"No data to report for '{title}' - nothing generated."); return
 
     default_email = user.get("Email", "")
     prompt = f"Send to email [{default_email}]: " if default_email else "Send to email: "
     to_email = input(prompt).strip() or default_email
     if not is_valid_email(to_email):
-        print("Invalid email address. Report not sent."); return
+        ui.error("Invalid email address. Report not sent."); return
 
     filepath = build_pdf_report(title, headers, rows, subtitle=f"Requested by {user['Full_Name']}")
-    print(f"PDF generated: {filepath}")
+    ui.success(f"PDF generated: {filepath}")
 
     sent = send_email(
         to_email,
@@ -197,7 +198,7 @@ def plot_adoption_trends():
     conn.close()
 
     if not rows:
-        print("No adoption data to plot."); return
+        console.print("No adoption data to plot."); return
 
     months = [r[0] for r in rows]
     counts = [r[1] for r in rows]
@@ -220,7 +221,7 @@ def plot_species_distribution():
     conn.close()
 
     if not rows:
-        print("No pet data to plot."); return
+        console.print("No pet data to plot."); return
 
     species = [r[0] for r in rows]
     counts = [r[1] for r in rows]
@@ -244,7 +245,7 @@ def plot_shelter_occupancy():
     conn.close()
 
     if not rows:
-        print("No shelter data to plot."); return
+        console.print("No shelter data to plot."); return
 
     names = [r[0] for r in rows]
     capacity = [r[1] for r in rows]
@@ -275,7 +276,7 @@ def plot_donations_by_purpose():
     conn.close()
 
     if not rows:
-        print("No confirmed donation data to plot."); return
+        ui.success("No confirmed donation data to plot."); return
 
     purposes = [r[0] for r in rows]
     totals = [r[1] for r in rows]
@@ -296,21 +297,21 @@ def plot_donations_by_purpose():
 
 def open_dashboard(user):
     while True:
-        print(f"\n--- Analytics Dashboard ({user['Full_Name']}) ---")
-        print("1. View All Users                    (6.1)")
-        print("2. View All Transactions              (6.1)")
-        print("3. Available Pets Report              (6.2)")
-        print("4. Overdue Vaccinations Report        (6.2)")
-        print("5. Donations Report                   (6.2)")
-        print("6. Plot Adoption Trends               (6.3)")
-        print("7. Plot Species Distribution          (6.3)")
-        print("8. Plot Shelter Occupancy             (6.3)")
-        print("9. Plot Donations by Purpose          (6.3)")
-        print("10. Email Available Pets Report (PDF) (6.4)")
-        print("11. Email Overdue Vaccinations (PDF)  (6.4)")
-        print("12. Email Transactions Report (PDF)   (6.4)")
-        print("13. Email Donations Report (PDF)      (6.4)")
-        print("14. Back")
+        ui.header(f"Analytics Dashboard ({user['Full_Name']})", icon="🐾")
+        console.print("[accent]1.[/accent] View All Users                    (6.1)")
+        console.print("[accent]2.[/accent] View All Transactions              (6.1)")
+        console.print("[accent]3.[/accent] Available Pets Report              (6.2)")
+        console.print("[accent]4.[/accent] Overdue Vaccinations Report        (6.2)")
+        console.print("[accent]5.[/accent] Donations Report                   (6.2)")
+        console.print("[accent]6.[/accent] Plot Adoption Trends               (6.3)")
+        console.print("[accent]7.[/accent] Plot Species Distribution          (6.3)")
+        console.print("[accent]8.[/accent] Plot Shelter Occupancy             (6.3)")
+        console.print("[accent]9.[/accent] Plot Donations by Purpose          (6.3)")
+        console.print("[accent]10.[/accent] Email Available Pets Report (PDF) (6.4)")
+        console.print("[accent]11.[/accent] Email Overdue Vaccinations (PDF)  (6.4)")
+        console.print("[accent]12.[/accent] Email Transactions Report (PDF)   (6.4)")
+        console.print("[accent]13.[/accent] Email Donations Report (PDF)      (6.4)")
+        console.print("[accent]14.[/accent] Back")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -343,4 +344,4 @@ def open_dashboard(user):
             case "14":
                 return
             case _:
-                print("Invalid option.")
+                ui.error("Invalid option.")

@@ -18,6 +18,9 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.base import MIMEBase
 from email import encoders
 from dotenv import load_dotenv
+from rich.panel import Panel
+
+from ui import console
 
 # import mysql.connector   # pip install mysql-connector-python
 
@@ -129,15 +132,16 @@ def is_medically_ineligible(health_status):
 
 
 def get_non_empty_input(prompt):
+    label = prompt.strip().rstrip(":").strip()
     while True:
-        value = input(prompt).strip()
+        value = console.input(f"[bold khaki3]{label}:[/bold khaki3] ").strip()
         if value:
             return value
-        print("This field can't be empty.")
+        console.print("[bold red3]✘ This field can't be empty.[/bold red3]")
 
 
 def pause():
-    input("\nPress Enter to continue...")
+    console.input("\n[grey58]Press Enter to continue...[/grey58]")
 
 
 def generate_code():
@@ -259,47 +263,54 @@ def verify_with_otp(email):
     code = generate_code()
     expiry_time = datetime.now() + timedelta(minutes=OTP_VALIDITY_MINUTES)
     send_verification_email(email, code)
-    print(f"OTP expires in {OTP_VALIDITY_MINUTES} minutes.")
+    console.print(f"[cyan]OTP expires in {OTP_VALIDITY_MINUTES} minutes.[/cyan]")
     attempts = 0
 
     while True:
-        if datetime.now() > expiry_time:
-            print("\nOTP has expired.")
+        remaining = expiry_time - datetime.now()
+        if remaining.total_seconds() <= 0:
+            console.print("[bold red]OTP has expired.[/bold red]")
             return False
+        secs_left = int(remaining.total_seconds())
+        mins, secs = divmod(secs_left, 60)
 
-        print("\n========== EMAIL VERIFICATION ==========")
-        print("1. Enter OTP")
-        print("2. Resend OTP")
-        print("3. Cancel")
+        # green while there's plenty of time, yellow as it gets tight,
+        # red in the final stretch - same thresholds as the OTP menu's colors
+        color = "green" if secs_left > 60 else ("yellow" if secs_left > 20 else "red")
+        console.print(Panel(
+            f"[bold]Time remaining:  {mins:02d}:{secs:02d}[/bold]\n\n"
+            "1. Enter OTP\n2. Resend OTP\n3. Cancel",
+            title="EMAIL VERIFICATION", border_style=color, expand=False,
+        ))
         choice = input("Enter Choice : ").strip()
 
         if choice == "1":
             entered = input("Enter OTP : ").strip()
 
             if entered == code:
-                print("\nEmail Verified Successfully.\n")
+                console.print("[bold green]Email Verified Successfully.[/bold green]\n")
                 return True
 
             attempts += 1
-            remaining = OTP_MAX_ATTEMPTS - attempts
-            if remaining > 0:
-                print(f"\nIncorrect OTP. Attempts Remaining : {remaining}")
+            remaining_attempts = OTP_MAX_ATTEMPTS - attempts
+            if remaining_attempts > 0:
+                console.print(f"[yellow]Incorrect OTP. Attempts Remaining : {remaining_attempts}[/yellow]")
             else:
-                print("\nMaximum attempts exceeded.")
+                console.print("[bold red]Maximum attempts exceeded.[/bold red]")
                 return False
 
         elif choice == "2":
             code = generate_code()
             expiry_time = datetime.now() + timedelta(minutes=OTP_VALIDITY_MINUTES)
             send_verification_email(email, code)
-            print(f"\nA new OTP has been sent. It expires in {OTP_VALIDITY_MINUTES} minutes.")
+            console.print(f"[cyan]A new OTP has been sent. It expires in {OTP_VALIDITY_MINUTES} minutes.[/cyan]")
 
         elif choice == "3":
-            print("\nVerification Cancelled.")
+            console.print("[yellow]Verification Cancelled.[/yellow]")
             return False
 
         else:
-            print("\nInvalid Choice.")
+            console.print("[red]Invalid Choice.[/red]")
 
 
 def log_activity(username, role, action):

@@ -12,6 +12,7 @@ Usage:
 
 import sqlite3
 from db_functions import DB_NAME
+from ui import console
 
 SAMPLE_VETS = [
     # Name,                  Clinic_Name,              Location,              Phone,        Email,                          Specialty
@@ -46,7 +47,7 @@ def main():
 
     conn.commit()
     conn.close()
-    print(f"Seeded {inserted} new veterinarian record(s) (skipped any already present).")
+    console.print("[info]" + f"Seeded {inserted} new veterinarian record(s) (skipped any already present)." + "[/info]")
 
 
 if __name__ == "__main__":

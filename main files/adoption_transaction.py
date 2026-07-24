@@ -7,9 +7,10 @@ Owner: Nishtha
 """
 
 from datetime import date
-from tabulate import tabulate
 
 from db_functions import get_connection, log_activity, is_medically_ineligible, AVAILABLE_SQL
+import ui
+from ui import console
 
 # Set once when a dashboard opens; every other function reads from this.
 current_user = None
@@ -36,8 +37,8 @@ def list_available_pets():
     conn.close()
 
     if not rows:
-        print("No pets are currently available."); return
-    print(tabulate(rows, headers=["Pet ID", "Name", "Species", "Breed", "Status"], tablefmt="grid"))
+        ui.warn("No pets are currently available."); return
+    ui.table(["Pet ID", "Name", "Species", "Breed", "Status"], rows)
 
 
 def list_pending_pets():
@@ -55,10 +56,10 @@ def list_pending_pets():
     conn.close()
 
     if not rows:
-        print("No pending adoption requests."); return None
+        ui.warn("No pending adoption requests."); return None
 
     display = [[r[0], r[1], r[2], r[3], r[4], r[6] or "(no requester on file)"] for r in rows]
-    print(tabulate(display, headers=["Pet ID", "Name", "Species", "Breed", "Status", "Requested By"], tablefmt="grid"))
+    ui.table(["Pet ID", "Name", "Species", "Breed", "Status", "Requested By"], display)
     return rows
 
 
@@ -103,21 +104,21 @@ def _reentry_status(pet_id):
 # ---------------------------------------------------------------------
 
 def request_adoption():
-    print("\n-- Request Adoption --")
+    ui.section("Request Adoption")
     list_available_pets()
     pet_id = input("Enter Pet ID you'd like to adopt: ").strip()
 
     pet = pet_exists(pet_id)
     if not pet:
-        print("No pet found with that ID."); return
+        console.print("No pet found with that ID."); return
 
     # 5.2.1 Availability Check
     if pet[2] != "Available":
-        print(f"{pet[1]} is not currently available (status: {pet[2]})."); return
+        ui.error(f"{pet[1]} is not currently available (status: {pet[2]})."); return
     if is_medically_ineligible(pet[3]):
-        print(f"{pet[1]} is medically ineligible for adoption."); return
+        ui.error(f"{pet[1]} is medically ineligible for adoption."); return
     if has_active_transaction(pet_id):
-        print(f"{pet[1]} already has an active adoption on record - the status is out of sync. Contact an administrator."); return
+        ui.error(f"{pet[1]} already has an active adoption on record - the status is out of sync. Contact an administrator."); return
 
     conn = get_connection()
     cur = conn.cursor()
@@ -130,7 +131,7 @@ def request_adoption():
     conn.close()
 
     log_activity(current_user["Username"], "adopter", f"Requested adoption for Pet ID {pet_id}")
-    print(f"Adoption request submitted for {pet[1]}. An administrator will review it shortly.")
+    ui.success(f"Adoption request submitted for {pet[1]}. An administrator will review it shortly.")
 
 
 # ---------------------------------------------------------------------
@@ -151,16 +152,16 @@ def view_my_adoption_history():
     conn.close()
 
     if not rows:
-        print("You have no adoption history yet."); return
+        console.print("You have no adoption history yet."); return
 
     display = [[r[0], r[1], r[2], r[3] or "-", "Returned" if r[3] else "Active"] for r in rows]
-    print(tabulate(display, headers=["Transaction ID", "Pet", "Adoption Date", "Return Date", "Status"], tablefmt="grid"))
+    ui.table(["Transaction ID", "Pet", "Adoption Date", "Return Date", "Status"], display)
 
 
 def return_my_pet():
     """Lets an adopter return one of their own currently-adopted pets.
     Scoped to their own Adopter_Id only - they can't return anyone else's."""
-    print("\n-- Return a Pet --")
+    ui.section("Return a Pet")
 
     conn = get_connection()
     cur = conn.cursor()
@@ -174,14 +175,14 @@ def return_my_pet():
     conn.close()
 
     if not active:
-        print("You have no active adoptions to return."); return
+        ui.warn("You have no active adoptions to return."); return
 
-    print(tabulate(active, headers=["Transaction ID", "Pet ID", "Pet Name"], tablefmt="grid"))
+    ui.table(["Transaction ID", "Pet ID", "Pet Name"], active)
     transaction_id = input("Enter the Transaction ID for the pet you're returning: ").strip()
 
     match = next((row for row in active if str(row[0]) == transaction_id), None)
     if not match:
-        print("That transaction ID isn't one of your active adoptions."); return
+        console.print("That transaction ID isn't one of your active adoptions."); return
 
     pet_id = match[1]
     return_date = str(date.today())
@@ -200,9 +201,9 @@ def return_my_pet():
 
     log_activity(current_user["Username"], "adopter", f"Returned Pet ID {pet_id}")
     if new_status == "Available":
-        print(f"{match[2]} has been returned and is now marked Available again.")
+        ui.success(f"{match[2]} has been returned and is now marked Available again.")
     else:
-        print(f"{match[2]} has been returned. It is currently flagged medically ineligible, so it's marked Unavailable rather than Available.")
+        ui.error(f"{match[2]} has been returned. It is currently flagged medically ineligible, so it's marked Unavailable rather than Available.")
 
 
 # ---------------------------------------------------------------------
@@ -210,12 +211,12 @@ def return_my_pet():
 # ---------------------------------------------------------------------
 
 def view_pending_requests():
-    print("\n-- Pending Adoption Requests --")
+    ui.section("Pending Adoption Requests")
     list_pending_pets()
 
 
 def process_adoption():
-    print("\n-- Process Adoption Request --")
+    ui.section("Process Adoption Request")
     pending = list_pending_pets()
     if not pending:
         return
@@ -223,17 +224,17 @@ def process_adoption():
     pet_id = input("Enter Pet ID to finalize: ").strip()
     pet = pet_exists(pet_id)
     if not pet:
-        print("No pet found with that ID."); return
+        console.print("No pet found with that ID."); return
 
     # 5.2.1 Availability Check (must still be Pending, not already grabbed)
     if pet[2] != "Pending":
-        print(f"{pet[1]} is not awaiting approval (status: {pet[2]})."); return
+        ui.error(f"{pet[1]} is not awaiting approval (status: {pet[2]})."); return
     if is_medically_ineligible(pet[3]):
-        print(f"{pet[1]} was flagged medically ineligible after this request was made and cannot be finalized."); return
+        ui.error(f"{pet[1]} was flagged medically ineligible after this request was made and cannot be finalized."); return
 
     # 5.2.2 Duplicate Check
     if has_active_transaction(pet_id):
-        print(f"{pet[1]} already has an active adoption on record."); return
+        ui.error(f"{pet[1]} already has an active adoption on record."); return
 
   
     conn = get_connection()
@@ -251,19 +252,19 @@ def process_adoption():
         adopter = cur.fetchone()
         conn.close()
         if not adopter:
-            print("The adopter who requested this pet no longer has an account.")
+            console.print("The adopter who requested this pet no longer has an account.")
             requested_by = None
 
     if not requested_by:
         username = input("No requester on file - enter the Adopter's Username to link this adoption to: ").strip()
         adopter = find_adopter_by_username(username)
         if not adopter:
-            print("No adopter found with that username."); return
+            console.print("No adopter found with that username."); return
     else:
-        print(f"Linking this adoption to the adopter who requested it: {adopter[1]} ({adopter[2]})")
+        ui.info(f"Linking this adoption to the adopter who requested it: {adopter[1]} ({adopter[2]})")
         confirm = input("Confirm this is correct? (Y/N): ").strip().upper()
         if confirm != "Y":
-            print("Adoption not processed."); return
+            console.print("Adoption not processed."); return
 
     adoption_date = str(date.today())
 
@@ -279,12 +280,12 @@ def process_adoption():
     conn.close()
 
     log_activity(current_user["Username"], "admin", f"Approved adoption of Pet ID {pet_id} by {adopter[2]}")
-    print(f"Adoption finalized: {pet[1]} -> {adopter[1]} ({adoption_date}).")
+    ui.success(f"Adoption finalized: {pet[1]} -> {adopter[1]} ({adoption_date}).")
 
 
 def reject_adoption_request():
 
-    print("\n-- Reject Adoption Request --")
+    ui.section("Reject Adoption Request")
     pending = list_pending_pets()
     if not pending:
         return
@@ -292,9 +293,9 @@ def reject_adoption_request():
     pet_id = input("Enter Pet ID to reject: ").strip()
     pet = pet_exists(pet_id)
     if not pet:
-        print("No pet found with that ID."); return
+        console.print("No pet found with that ID."); return
     if pet[2] != "Pending":
-        print(f"{pet[1]} is not awaiting approval (status: {pet[2]})."); return
+        ui.error(f"{pet[1]} is not awaiting approval (status: {pet[2]})."); return
 
     conn = get_connection()
     cur = conn.cursor()
@@ -308,9 +309,9 @@ def reject_adoption_request():
 
     log_activity(current_user["Username"], "admin", f"Rejected adoption request for Pet ID {pet_id}")
     if new_status == "Available":
-        print(f"Request for {pet[1]} has been rejected. The pet is Available again.")
+        ui.warn(f"Request for {pet[1]} has been rejected. The pet is Available again.")
     else:
-        print(f"Request for {pet[1]} has been rejected. The pet is currently flagged medically ineligible, so it's marked Unavailable.")
+        ui.error(f"Request for {pet[1]} has been rejected. The pet is currently flagged medically ineligible, so it's marked Unavailable.")
 
 
 # ---------------------------------------------------------------------
@@ -318,7 +319,7 @@ def reject_adoption_request():
 # ---------------------------------------------------------------------
 
 def process_return():
-    print("\n-- Process Pet Return --")
+    ui.section("Process Pet Return")
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT Pet_ID, Name, Species, Breed FROM Pets WHERE Adoption_Status = 'Adopted'")
@@ -326,15 +327,15 @@ def process_return():
     conn.close()
 
     if not adopted:
-        print("No pets are currently marked as adopted."); return
-    print(tabulate(adopted, headers=["Pet ID", "Name", "Species", "Breed"], tablefmt="grid"))
+        ui.success("No pets are currently marked as adopted."); return
+    ui.table(["Pet ID", "Name", "Species", "Breed"], adopted)
 
     pet_id = input("Enter Pet ID being returned: ").strip()
     pet = pet_exists(pet_id)
     if not pet:
-        print("No pet found with that ID."); return
+        console.print("No pet found with that ID."); return
     if pet[2] != "Adopted":
-        print(f"{pet[1]} is not currently marked as adopted."); return
+        ui.error(f"{pet[1]} is not currently marked as adopted."); return
 
     conn = get_connection()
     cur = conn.cursor()
@@ -344,7 +345,7 @@ def process_return():
     )
     active = cur.fetchone()
     if not active:
-        print("No active adoption transaction found for this pet."); conn.close(); return
+        ui.warn("No active adoption transaction found for this pet."); conn.close(); return
 
     return_date = str(date.today())
     new_status = _reentry_status(pet_id)
@@ -359,9 +360,9 @@ def process_return():
 
     log_activity(current_user["Username"], "admin", f"Processed return of Pet ID {pet_id}")
     if new_status == "Available":
-        print(f"{pet[1]} has been marked as returned and is now Available again.")
+        ui.success(f"{pet[1]} has been marked as returned and is now Available again.")
     else:
-        print(f"{pet[1]} has been marked as returned. It is currently flagged medically ineligible, so it's marked Unavailable rather than Available.")
+        ui.error(f"{pet[1]} has been marked as returned. It is currently flagged medically ineligible, so it's marked Unavailable rather than Available.")
 
 
 def view_all_transactions():
@@ -378,10 +379,10 @@ def view_all_transactions():
     conn.close()
 
     if not rows:
-        print("No adoption transactions yet."); return
+        console.print("No adoption transactions yet."); return
 
     display = [[r[0], r[1], r[2], r[3], r[4] or "-", "Returned" if r[4] else "Active"] for r in rows]
-    print(tabulate(display, headers=["Transaction ID", "Pet", "Adopter", "Adoption Date", "Return Date", "Status"], tablefmt="grid"))
+    ui.table(["Transaction ID", "Pet", "Adopter", "Adoption Date", "Return Date", "Status"], display)
 
 
 # =======================================================================
@@ -393,11 +394,11 @@ def adopter_adoption_dashboard(user):
     current_user = user
 
     while True:
-        print(f"\n--- Adoption ({current_user['Full_Name']}) ---")
-        print("1. Request Adoption                 (5.1 / 5.2)")
-        print("2. View My Adoption History")
-        print("3. Return a Pet                      (5.3)")
-        print("4. Back")
+        ui.header(f"Adoption ({current_user['Full_Name']})", icon="🐾")
+        console.print("[accent]1.[/accent] Request Adoption                 (5.1 / 5.2)")
+        console.print("[accent]2.[/accent] View My Adoption History")
+        console.print("[accent]3.[/accent] Return a Pet                      (5.3)")
+        console.print("[accent]4.[/accent] Back")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -410,7 +411,7 @@ def adopter_adoption_dashboard(user):
             case "4":
                 return
             case _:
-                print("Invalid option.")
+                ui.error("Invalid option.")
 
 
 # =======================================================================
@@ -422,13 +423,13 @@ def admin_adoption_dashboard(user):
     current_user = user
 
     while True:
-        print(f"\n--- Manage Adoptions ({current_user['Full_Name']}) ---")
-        print("1. View Pending Adoption Requests")
-        print("2. Process Adoption Request          (5.1 / 5.2)")
-        print("3. Reject Adoption Request")
-        print("4. Process Pet Return                 (5.3)")
-        print("5. View All Adoption Transactions")
-        print("6. Back")
+        ui.header(f"Manage Adoptions ({current_user['Full_Name']})", icon="🐾")
+        console.print("[accent]1.[/accent] View Pending Adoption Requests")
+        console.print("[accent]2.[/accent] Process Adoption Request          (5.1 / 5.2)")
+        console.print("[accent]3.[/accent] Reject Adoption Request")
+        console.print("[accent]4.[/accent] Process Pet Return                 (5.3)")
+        console.print("[accent]5.[/accent] View All Adoption Transactions")
+        console.print("[accent]6.[/accent] Back")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -445,4 +446,4 @@ def admin_adoption_dashboard(user):
             case "6":
                 return
             case _:
-                print("Invalid option.")
+                ui.error("Invalid option.")

@@ -15,6 +15,7 @@ a change if that change hasn't been made yet.
 
 import sqlite3
 from db_functions import DB_NAME
+from ui import console
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS Administrators (
@@ -153,45 +154,45 @@ def main():
     #    who made it. This is what request_adoption() / process_adoption()
     #    now rely on to stop mismatching adopters and transactions.
     if not column_exists(cur, "Pets", "Requested_By"):
-        print("Migrating: adding Pets.Requested_By ...")
+        console.print("[info]" + "Migrating: adding Pets.Requested_By ..." + "[/info]")
         cur.execute("ALTER TABLE Pets ADD COLUMN Requested_By INTEGER REFERENCES Adopters(Adopter_Id)")
     else:
-        print("Pets.Requested_By already present, nothing to migrate.")
+        console.print("[info]" + "Pets.Requested_By already present, nothing to migrate." + "[/info]")
 
     # 3. Migrate an existing Donations table that predates the invoice
     #    feature: add the Donor_Email column used to email a receipt to
     #    walk-in donors who aren't registered Adopters.
     if not column_exists(cur, "Donations", "Donor_Email"):
-        print("Migrating: adding Donations.Donor_Email ...")
+        console.print("[info]" + "Migrating: adding Donations.Donor_Email ..." + "[/info]")
         cur.execute("ALTER TABLE Donations ADD COLUMN Donor_Email TEXT")
     else:
-        print("Donations.Donor_Email already present, nothing to migrate.")
+        console.print("[info]" + "Donations.Donor_Email already present, nothing to migrate." + "[/info]")
 
     # 4. Migrate an existing Donations table that predates the
     #    Pending/Confirmed workflow: add Status, defaulting existing rows
     #    to Confirmed since they were already treated as real donations.
     if not column_exists(cur, "Donations", "Status"):
-        print("Migrating: adding Donations.Status ...")
+        console.print("[info]" + "Migrating: adding Donations.Status ..." + "[/info]")
         cur.execute("ALTER TABLE Donations ADD COLUMN Status TEXT NOT NULL DEFAULT 'Confirmed'")
     else:
-        print("Donations.Status already present, nothing to migrate.")
+        console.print("[info]" + "Donations.Status already present, nothing to migrate." + "[/info]")
 
     # 5. (v0.2) Per-adopter email reminder opt-in, defaulting to enabled so
     #    existing adopters keep getting reminders unless they turn it off.
     if not column_exists(cur, "Adopters", "Notify_Email"):
-        print("Migrating: adding Adopters.Notify_Email ...")
+        console.print("[info]" + "Migrating: adding Adopters.Notify_Email ..." + "[/info]")
         cur.execute("ALTER TABLE Adopters ADD COLUMN Notify_Email INTEGER NOT NULL DEFAULT 1")
     else:
-        print("Adopters.Notify_Email already present, nothing to migrate.")
+        console.print("[info]" + "Adopters.Notify_Email already present, nothing to migrate." + "[/info]")
 
     # 6. (v0.2) Track the last date a reminder was sent for a vaccination
     #    record, so run_vaccination_reminders() never emails/texts the same
     #    upcoming due date twice.
     if not column_exists(cur, "Vaccinations", "Reminder_Sent_On"):
-        print("Migrating: adding Vaccinations.Reminder_Sent_On ...")
+        console.print("[info]" + "Migrating: adding Vaccinations.Reminder_Sent_On ..." + "[/info]")
         cur.execute("ALTER TABLE Vaccinations ADD COLUMN Reminder_Sent_On TEXT")
     else:
-        print("Vaccinations.Reminder_Sent_On already present, nothing to migrate.")
+        console.print("[info]" + "Vaccinations.Reminder_Sent_On already present, nothing to migrate." + "[/info]")
 
     # 7. (v0.2.2) Phone and Email are now mandatory when adding a vet
     #    (add_veterinarian() validates both before insert), so the schema
@@ -204,13 +205,13 @@ def main():
         cur.execute("SELECT COUNT(*) FROM Veterinarians WHERE Phone IS NULL OR TRIM(Phone) = '' OR Email IS NULL OR TRIM(Email) = ''")
         incomplete = cur.fetchone()[0]
         if incomplete:
-            print(
+            console.print(
                 f"Skipping Veterinarians.Phone/Email NOT NULL migration - {incomplete} existing "
                 "record(s) are missing a phone or email. Fill those in (Edit Veterinarian) and "
                 "rerun this script to enforce the constraint."
             )
         else:
-            print("Migrating: making Veterinarians.Phone and Veterinarians.Email NOT NULL ...")
+            console.print("[info]" + "Migrating: making Veterinarians.Phone and Veterinarians.Email NOT NULL ..." + "[/info]")
             cur.execute(
                 """CREATE TABLE Veterinarians_new (
                     Vet_ID       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -229,11 +230,11 @@ def main():
             cur.execute("DROP TABLE Veterinarians")
             cur.execute("ALTER TABLE Veterinarians_new RENAME TO Veterinarians")
     else:
-        print("Veterinarians.Phone/Email already NOT NULL, nothing to migrate.")
+        console.print("[info]" + "Veterinarians.Phone/Email already NOT NULL, nothing to migrate." + "[/info]")
 
     conn.commit()
     conn.close()
-    print(f"Database '{DB_NAME}' is ready.")
+    console.print("[info]" + f"Database '{DB_NAME}' is ready." + "[/info]")
 
 
 if __name__ == "__main__":

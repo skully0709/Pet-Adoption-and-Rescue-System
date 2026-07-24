@@ -8,7 +8,6 @@ the Donations table that everything here relies on.
 """
 
 from datetime import date
-from tabulate import tabulate
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import smtplib
@@ -17,6 +16,8 @@ from db_functions import (
     get_connection, log_activity, find_user,
     SMTP_SERVER, SMTP_PORT, SENDER_EMAIL, SENDER_PASSWORD,
 )
+import ui
+from ui import console
 
 PAYMENT_METHODS = ["Cash", "Card", "UPI", "Bank Transfer", "Other"]
 PURPOSES = ["General Fund", "Medical Care", "Shelter Support", "Pet Sponsorship", "Other"]
@@ -37,9 +38,9 @@ def is_valid_amount(amount_str):
 
 
 def choose_from_list(label, options):
-    print(f"\n{label}:")
+    ui.section(label)
     for i, option in enumerate(options, start=1):
-        print(f"  {i}. {option}")
+        console.print(f"  [accent]{i}.[/accent] {option}")
     choice = input(f"Select {label.lower()} (number, or leave blank for 'Other'): ").strip()
     if not choice:
         return "Other"
@@ -207,11 +208,11 @@ def send_donation_invoice(to_email, donation_id, donor_name, amount, donation_da
     the donation itself is already saved either way)."""
 
     if not to_email:
-        print("No email on file for this donor - invoice not sent.")
+        console.print("No email on file for this donor - invoice not sent.")
         return False
 
     if not SENDER_EMAIL or not SENDER_PASSWORD:
-        print(
+        console.print(
             "Invoice not sent: SENDER_EMAIL / SENDER_PASSWORD are not set. "
             "Copy .env.example to .env and fill in your SMTP credentials."
         )
@@ -236,10 +237,10 @@ def send_donation_invoice(to_email, donation_id, donor_name, amount, donation_da
             server.starttls()
             server.login(SENDER_EMAIL, SENDER_PASSWORD)
             server.sendmail(SENDER_EMAIL, to_email, message.as_string())
-        print(f"Invoice emailed to {to_email}.")
+        ui.success(f"Invoice emailed to {to_email}.")
         return True
     except Exception as e:
-        print(f"Could not send invoice email ({e}).")
+        ui.error(f"Could not send invoice email ({e}).")
         return False
 
 
@@ -262,10 +263,10 @@ def pending_instructions(payment_method, amount):
 
 
 def make_donation(user):
-    print("\n-- Make a Donation --")
+    ui.section("Make a Donation")
     amount = is_valid_amount(input("Donation Amount: ").strip())
     if amount is None:
-        print("Invalid amount. Enter a number greater than 0."); return
+        ui.error("Invalid amount. Enter a number greater than 0."); return
 
     payment_method = choose_from_list("Payment Method", PAYMENT_METHODS)
     purpose = choose_from_list("Purpose", PURPOSES)
@@ -288,8 +289,8 @@ def make_donation(user):
     )
 
     log_activity(user["Username"], "adopter", f"Logged a pending donation of {amount:.2f} (Donation ID {donation_id})")
-    print(f"\nYour donation of {amount:.2f} has been logged as PENDING (Donation ID {donation_id}).")
-    print(pending_instructions(payment_method, amount))
+    ui.warn(f"\nYour donation of {amount:.2f} has been logged as PENDING (Donation ID {donation_id}).")
+    console.print(pending_instructions(payment_method, amount))
 
 
 # ---------------------------------------------------------------------
@@ -310,17 +311,13 @@ def view_my_donation_history(user):
     conn.close()
 
     if not rows:
-        print("You haven't made any donations yet."); return
+        console.print("You haven't made any donations yet."); return
 
     display = [[r[0], r[1], f"{r[2]:.2f}", r[3], r[4], r[5], r[6]] for r in rows]
-    print(tabulate(
-        display,
-        headers=["Donation ID", "Date", "Amount", "Payment Method", "Purpose", "Notes", "Status"],
-        tablefmt="grid",
-    ))
+    ui.table(["Donation ID", "Date", "Amount", "Payment Method", "Purpose", "Notes", "Status"], display)
     confirmed_total = sum(r[2] for r in rows if r[6] == "Confirmed")
     pending_total = sum(r[2] for r in rows if r[6] == "Pending")
-    print(f"Confirmed total: {confirmed_total:.2f}" + (f"  |  Pending confirmation: {pending_total:.2f}" if pending_total else ""))
+    console.print(f"Confirmed total: {confirmed_total:.2f}" + (f"  |  Pending confirmation: {pending_total:.2f}" if pending_total else ""))
 
 
 # ---------------------------------------------------------------------
@@ -328,9 +325,9 @@ def view_my_donation_history(user):
 # ---------------------------------------------------------------------
 
 def record_donation_admin(admin_user):
-    print("\n-- Record a Donation --")
-    print("1. On behalf of a registered Adopter")
-    print("2. From a walk-in / offline donor (not in the system)")
+    ui.section("Record a Donation")
+    console.print("[accent]1.[/accent] On behalf of a registered Adopter")
+    console.print("[accent]2.[/accent] From a walk-in / offline donor (not in the system)")
     choice = input("Select an option: ").strip()
 
     adopter_id = None
@@ -341,22 +338,22 @@ def record_donation_admin(admin_user):
         username = input("Adopter's Username: ").strip()
         adopter = find_user(username, "adopter")
         if not adopter:
-            print("No adopter found with that username."); return
+            console.print("No adopter found with that username."); return
         adopter_id = adopter["Adopter_Id"]
         donor_name = adopter["Full_Name"]
         donor_email = adopter["Email"]
-        print(f"Recording donation for: {donor_name} ({adopter['Username']})")
+        ui.info(f"Recording donation for: {donor_name} ({adopter['Username']})")
     elif choice == "2":
         donor_name = input("Donor's Name: ").strip()
         if not donor_name:
-            print("Donor name is required."); return
+            console.print("Donor name is required."); return
         donor_email = input("Donor's Email (optional, leave blank to skip invoice email): ").strip() or None
     else:
-        print("Invalid option."); return
+        ui.error("Invalid option."); return
 
     amount = is_valid_amount(input("Donation Amount: ").strip())
     if amount is None:
-        print("Invalid amount. Enter a number greater than 0."); return
+        ui.error("Invalid amount. Enter a number greater than 0."); return
 
     payment_method = choose_from_list("Payment Method", PAYMENT_METHODS)
     purpose = choose_from_list("Purpose", PURPOSES)
@@ -377,7 +374,7 @@ def record_donation_admin(admin_user):
         admin_user["Username"], "admin",
         f"Recorded donation of {amount:.2f} from {donor_name} (Donation ID {donation_id})",
     )
-    print(f"Donation of {amount:.2f} from {donor_name} recorded on {donation_date}.")
+    ui.success(f"Donation of {amount:.2f} from {donor_name} recorded on {donation_date}.")
 
     send_donation_invoice(
         to_email=donor_email,
@@ -411,28 +408,24 @@ def view_all_donations():
     conn.close()
 
     if not rows:
-        print("No donations have been recorded yet."); return
+        ui.success("No donations have been recorded yet."); return
 
     display = [[r[0], r[1], r[2], f"{r[3]:.2f}", r[4], r[5], r[6], r[7]] for r in rows]
-    print(tabulate(
-        display,
-        headers=["Donation ID", "Date", "Donor", "Amount", "Payment Method", "Purpose", "Recorded By", "Status"],
-        tablefmt="grid",
-    ))
+    ui.table(["Donation ID", "Date", "Donor", "Amount", "Payment Method", "Purpose", "Recorded By", "Status"], display)
     confirmed = [r for r in rows if r[7] == "Confirmed"]
     pending = [r for r in rows if r[7] == "Pending"]
     confirmed_total = sum(r[3] for r in confirmed)
-    print(f"Confirmed total received: {confirmed_total:.2f} across {len(confirmed)} donation(s).")
+    ui.success(f"Confirmed total received: {confirmed_total:.2f} across {len(confirmed)} donation(s).")
     if pending:
         pending_total = sum(r[3] for r in pending)
-        print(f"Awaiting confirmation: {pending_total:.2f} across {len(pending)} donation(s). Use 'Confirm a Pending Donation' to review.")
+        ui.warn(f"Awaiting confirmation: {pending_total:.2f} across {len(pending)} donation(s). Use 'Confirm a Pending Donation' to review.")
 
 
 def donation_search(admin_user):
-    print("\n-- Search Donations --")
-    print("1. By Donor / Adopter Username")
-    print("2. By Purpose")
-    print("3. Back")
+    ui.section("Search Donations")
+    console.print("[accent]1.[/accent] By Donor / Adopter Username")
+    console.print("[accent]2.[/accent] By Purpose")
+    console.print("[accent]3.[/accent] Back")
     choice = input("Select an option: ").strip()
 
     conn = get_connection()
@@ -466,14 +459,10 @@ def donation_search(admin_user):
     conn.close()
 
     if not rows:
-        print("No matching donations found."); return
+        ui.error("No matching donations found."); return
 
     display = [[r[0], r[1], r[2], f"{r[3]:.2f}", r[4], r[5]] for r in rows]
-    print(tabulate(
-        display,
-        headers=["Donation ID", "Date", "Donor", "Amount", "Payment Method", "Purpose"],
-        tablefmt="grid",
-    ))
+    ui.table(["Donation ID", "Date", "Donor", "Amount", "Payment Method", "Purpose"], display)
 
 
 # ---------------------------------------------------------------------
@@ -495,14 +484,10 @@ def view_pending_donations():
     conn.close()
 
     if not rows:
-        print("No donations awaiting confirmation."); return None
+        ui.warn("No donations awaiting confirmation."); return None
 
     display = [[r[0], r[1], r[2], f"{r[3]:.2f}", r[4], r[5]] for r in rows]
-    print(tabulate(
-        display,
-        headers=["Donation ID", "Date", "Donor", "Amount", "Payment Method", "Purpose"],
-        tablefmt="grid",
-    ))
+    ui.table(["Donation ID", "Date", "Donor", "Amount", "Payment Method", "Purpose"], display)
     return rows
 
 
@@ -522,29 +507,29 @@ def get_donation(donation_id):
 
 
 def confirm_pending_donation(admin_user):
-    print("\n-- Confirm a Pending Donation --")
-    print("Only confirm a donation once the money has actually been verified received -")
-    print("cash physically handed over, or the transfer checked in your bank/UPI app.")
+    ui.section("Confirm a Pending Donation")
+    console.print("Only confirm a donation once the money has actually been verified received -")
+    console.print("cash physically handed over, or the transfer checked in your bank/UPI app.")
     pending = view_pending_donations()
     if not pending:
         return
 
     donation_id = input("Enter the Donation ID to confirm: ").strip()
     if not donation_id.isdigit():
-        print("Enter a valid numeric Donation ID."); return
+        console.print("Enter a valid numeric Donation ID."); return
 
     row = get_donation(donation_id)
     if not row:
-        print("No donation found with that ID."); return
+        console.print("No donation found with that ID."); return
     _, donation_date, donor_name, donor_email, amount, payment_method, purpose, notes, status = row
     if status != "Pending":
-        print(f"That donation is already marked {status}."); return
+        ui.success(f"That donation is already marked {status}."); return
 
     confirm = input(
         f"Confirm you have verified {amount:.2f} ({payment_method}) from {donor_name} was received? (Y/N): "
     ).strip().upper()
     if confirm != "Y":
-        print("Not confirmed - donation remains Pending."); return
+        ui.success("Not confirmed - donation remains Pending."); return
 
     conn = get_connection()
     cur = conn.cursor()
@@ -553,7 +538,7 @@ def confirm_pending_donation(admin_user):
     conn.close()
 
     log_activity(admin_user["Username"], "admin", f"Confirmed Donation ID {donation_id} ({amount:.2f} from {donor_name})")
-    print(f"Donation ID {donation_id} is now Confirmed.")
+    ui.success(f"Donation ID {donation_id} is now Confirmed.")
 
     send_donation_invoice(
         to_email=donor_email,
@@ -568,26 +553,26 @@ def confirm_pending_donation(admin_user):
 
 
 def reject_pending_donation(admin_user):
-    print("\n-- Reject a Pending Donation --")
-    print("Use this if the donor never actually completed the payment they logged.")
+    ui.section("Reject a Pending Donation")
+    ui.success("Use this if the donor never actually completed the payment they logged.")
     pending = view_pending_donations()
     if not pending:
         return
 
     donation_id = input("Enter the Donation ID to reject: ").strip()
     if not donation_id.isdigit():
-        print("Enter a valid numeric Donation ID."); return
+        console.print("Enter a valid numeric Donation ID."); return
 
     row = get_donation(donation_id)
     if not row:
-        print("No donation found with that ID."); return
+        console.print("No donation found with that ID."); return
     _, _, donor_name, _, amount, payment_method, _, _, status = row
     if status != "Pending":
-        print(f"That donation is already marked {status}."); return
+        ui.success(f"That donation is already marked {status}."); return
 
     confirm = input(f"Reject the {amount:.2f} ({payment_method}) donation from {donor_name}? (Y/N): ").strip().upper()
     if confirm != "Y":
-        print("Cancelled - donation remains Pending."); return
+        ui.error("Cancelled - donation remains Pending."); return
 
     conn = get_connection()
     cur = conn.cursor()
@@ -596,31 +581,31 @@ def reject_pending_donation(admin_user):
     conn.close()
 
     log_activity(admin_user["Username"], "admin", f"Rejected Donation ID {donation_id} ({amount:.2f} from {donor_name})")
-    print(f"Donation ID {donation_id} has been marked Rejected and won't count toward totals.")
+    ui.error(f"Donation ID {donation_id} has been marked Rejected and won't count toward totals.")
 
 
 
 def resend_invoice(admin_user):
-    print("\n-- Resend Invoice --")
+    ui.section("Resend Invoice")
     donation_id = input("Donation ID: ").strip()
     if not donation_id.isdigit():
-        print("Enter a valid numeric Donation ID."); return
+        console.print("Enter a valid numeric Donation ID."); return
 
     row = get_donation(donation_id)
     if not row:
-        print("No donation found with that ID."); return
+        console.print("No donation found with that ID."); return
 
     _, donation_date, donor_name, donor_email, amount, payment_method, purpose, notes, status = row
 
     if status != "Confirmed":
-        print(f"Donation ID {donation_id} is {status}, not Confirmed - no invoice to resend."); return
+        ui.success(f"Donation ID {donation_id} is {status}, not Confirmed - no invoice to resend."); return
 
     if not donor_email:
         donor_email = input(
             f"No email on file for {donor_name}. Enter one to send to (blank to cancel): "
         ).strip() or None
         if not donor_email:
-            print("No email provided - invoice not sent."); return
+            console.print("No email provided - invoice not sent."); return
 
     sent = send_donation_invoice(
         to_email=donor_email,
@@ -642,10 +627,10 @@ def resend_invoice(admin_user):
 
 def adopter_donation_dashboard(user):
     while True:
-        print(f"\n--- Donations ({user['Full_Name']}) ---")
-        print("1. Log a Donation (Pending until admin confirms receipt)")
-        print("2. View My Donation History")
-        print("3. Back")
+        ui.header(f"Donations ({user['Full_Name']})", icon="🐾")
+        console.print("[accent]1.[/accent] Log a Donation (Pending until admin confirms receipt)")
+        console.print("[accent]2.[/accent] View My Donation History")
+        console.print("[accent]3.[/accent] Back")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -656,7 +641,7 @@ def adopter_donation_dashboard(user):
             case "3":
                 return
             case _:
-                print("Invalid option.")
+                ui.error("Invalid option.")
 
 
 # =======================================================================
@@ -665,15 +650,15 @@ def adopter_donation_dashboard(user):
 
 def admin_donation_dashboard(user):
     while True:
-        print(f"\n--- Manage Donations ({user['Full_Name']}) ---")
-        print("1. Record a Donation (already-received payment)")
-        print("2. View Entire Donation History")
-        print("3. Search Donations")
-        print("4. View Pending Donations (self-reported, unconfirmed)")
-        print("5. Confirm a Pending Donation")
-        print("6. Reject a Pending Donation")
-        print("7. Resend an Invoice")
-        print("8. Back")
+        ui.header(f"Manage Donations ({user['Full_Name']})", icon="🐾")
+        console.print("[accent]1.[/accent] Record a Donation (already-received payment)")
+        console.print("[accent]2.[/accent] View Entire Donation History")
+        console.print("[accent]3.[/accent] Search Donations")
+        console.print("[accent]4.[/accent] View Pending Donations (self-reported, unconfirmed)")
+        console.print("[accent]5.[/accent] Confirm a Pending Donation")
+        console.print("[accent]6.[/accent] Reject a Pending Donation")
+        console.print("[accent]7.[/accent] Resend an Invoice")
+        console.print("[accent]8.[/accent] Back")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -694,4 +679,4 @@ def admin_donation_dashboard(user):
             case "8":
                 return
             case _:
-                print("Invalid option.")
+                ui.error("Invalid option.")

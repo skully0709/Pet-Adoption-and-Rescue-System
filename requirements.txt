@@ -3,3 +3,9 @@ matplotlib
 python-dotenv
 bcrypt
 reportlab
+rich
+
+# Optional: enable the AI Pet Assistant (needs at least one of the
+# provider keys below set in .env). Uncomment whichever you use.
+# google-genai
+# openai

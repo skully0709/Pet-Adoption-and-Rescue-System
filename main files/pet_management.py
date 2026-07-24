@@ -4,8 +4,9 @@ Access Level: Admin Only
 Owner: Shravani
 """
 
-from tabulate import tabulate
 from db_functions import get_connection, log_activity, is_medically_ineligible
+import ui
+from ui import console
 
 current_user = None
 
@@ -16,10 +17,10 @@ def add_pets():
     breed = input("Enter Breed : ")
     age = int(input("Enter Age : "))
 
-    print("\nHealth Status")
-    print("1. Healthy")
-    print("2. Needs Care")
-    print("3. Special Needs")
+    ui.section("Health Status")
+    console.print("[accent]1.[/accent] Healthy")
+    console.print("[accent]2.[/accent] Needs Care")
+    console.print("[accent]3.[/accent] Special Needs")
     h = input("Choose : ")
 
     match h:
@@ -43,7 +44,7 @@ def add_pets():
     conn.close()
 
     log_activity(current_user["Username"], "admin", f"Added new pet '{name}'")
-    print("\nPet Added Successfully")
+    ui.success("\nPet Added Successfully")
 
 
 def view_pet():
@@ -54,16 +55,16 @@ def view_pet():
     conn.close()
 
     if not data:
-        print("No pets found."); return
-    print(tabulate(data, headers=["Pet ID", "Name", "Species", "Breed", "Age", "Health", "Status", "Shelter"], tablefmt="grid"))
+        ui.warn("No pets found."); return
+    ui.table(["Pet ID", "Name", "Species", "Breed", "Age", "Health", "Status", "Shelter"], data)
 
 
 def update_age():
     while True:
-        print("\n========== UPDATE PET AGE ==========")
-        print("1. Update by Pet ID")
-        print("2. Update by Pet Name")
-        print("3. Back")
+        ui.section("UPDATE PET AGE")
+        console.print("[accent]1.[/accent] Update by Pet ID")
+        console.print("[accent]2.[/accent] Update by Pet Name")
+        console.print("[accent]3.[/accent] Back")
         choice = input("Enter Choice : ")
 
         match choice:
@@ -80,9 +81,9 @@ def update_age():
 
                 if updated > 0:
                     log_activity(current_user["Username"], "admin", f"Updated age for Pet ID {pid}")
-                    print("Age Updated Successfully.")
+                    ui.success("Age Updated Successfully.")
                 else:
-                    print("Pet ID Not Found.")
+                    ui.error("Pet ID Not Found.")
 
             case "2":
                 name = input("Enter Pet Name : ")
@@ -97,33 +98,33 @@ def update_age():
 
                 if updated > 0:
                     log_activity(current_user["Username"], "admin", f"Updated age for pet '{name}'")
-                    print("Age Updated Successfully.")
+                    ui.success("Age Updated Successfully.")
                 else:
-                    print("Pet Name Not Found.")
+                    ui.error("Pet Name Not Found.")
 
             case "3":
                 return
 
             case _:
-                print("Invalid Choice")
+                ui.error("Invalid Choice")
 
 
 def update_health():
     while True:
-        print("\n========== UPDATE HEALTH STATUS ==========")
-        print("1. Update by Pet ID")
-        print("2. Update by Pet Name")
-        print("3. Back")
+        ui.section("UPDATE HEALTH STATUS")
+        console.print("[accent]1.[/accent] Update by Pet ID")
+        console.print("[accent]2.[/accent] Update by Pet Name")
+        console.print("[accent]3.[/accent] Back")
         choice = input("Enter Choice : ")
 
         match choice:
             case "1":
                 pet_id = int(input("Enter Pet ID : "))
 
-                print("\nSelect Health Status")
-                print("1. Healthy")
-                print("2. Needs Care")
-                print("3. Special Needs")
+                ui.section("Select Health Status")
+                console.print("[accent]1.[/accent] Healthy")
+                console.print("[accent]2.[/accent] Needs Care")
+                console.print("[accent]3.[/accent] Special Needs")
                 ch = input("Enter Choice : ")
 
                 match ch:
@@ -134,7 +135,7 @@ def update_health():
                     case "3":
                         health = "Special Needs"
                     case _:
-                        print("Invalid Choice"); continue
+                        ui.error("Invalid Choice"); continue
 
                 conn = get_connection()
                 cur = conn.cursor()
@@ -145,17 +146,17 @@ def update_health():
 
                 if updated > 0:
                     log_activity(current_user["Username"], "admin", f"Updated health status for Pet ID {pet_id}")
-                    print("Health Status Updated Successfully.")
+                    ui.success("Health Status Updated Successfully.")
                 else:
-                    print("Pet ID Not Found.")
+                    ui.error("Pet ID Not Found.")
 
             case "2":
                 pet_name = input("Enter Pet Name : ")
 
-                print("\nSelect Health Status")
-                print("1. Healthy")
-                print("2. Needs Care")
-                print("3. Special Needs")
+                ui.section("Select Health Status")
+                console.print("[accent]1.[/accent] Healthy")
+                console.print("[accent]2.[/accent] Needs Care")
+                console.print("[accent]3.[/accent] Special Needs")
                 ch = input("Enter Choice : ")
 
                 match ch:
@@ -166,7 +167,7 @@ def update_health():
                     case "3":
                         health = "Special Needs"
                     case _:
-                        print("Invalid Choice"); continue
+                        ui.error("Invalid Choice"); continue
 
                 conn = get_connection()
                 cur = conn.cursor()
@@ -177,22 +178,22 @@ def update_health():
 
                 if updated > 0:
                     log_activity(current_user["Username"], "admin", f"Updated health status for '{pet_name}'")
-                    print("Health Status Updated Successfully.")
+                    ui.success("Health Status Updated Successfully.")
                 else:
-                    print("Pet Name Not Found.")
+                    ui.error("Pet Name Not Found.")
 
             case "3":
                 return
 
             case _:
-                print("Invalid Choice")
+                ui.error("Invalid Choice")
 
 
 def update_status():
     pid = int(input("Enter Pet ID : "))
 
-    print("1. Available")
-    print("2. Adopted (manual correction only - use 'Process Adoption Request' for a real adoption)")
+    console.print("[accent]1.[/accent] Available")
+    console.print("[accent]2.[/accent] Adopted (manual correction only - use 'Process Adoption Request' for a real adoption)")
     ch = input("Choose : ")
 
     match ch:
@@ -201,7 +202,7 @@ def update_status():
         case "2":
             status = "Adopted"
         case _:
-            print("Invalid Choice."); return
+            ui.error("Invalid Choice."); return
 
     conn = get_connection()
     cur = conn.cursor()
@@ -210,13 +211,13 @@ def update_status():
     row = cur.fetchone()
     if not row:
         conn.close()
-        print("Pet ID Not Found.")
+        ui.error("Pet ID Not Found.")
         return
 
     if status == "Available":
         if is_medically_ineligible(row[0]):
             conn.close()
-            print(f"This pet is medically ineligible for adoption ({row[0]}). Clear the medical flag before marking it Available.")
+            ui.warn(f"This pet is medically ineligible for adoption ({row[0]}). Clear the medical flag before marking it Available.")
             return
 
     if status == "Adopted":
@@ -229,7 +230,7 @@ def update_status():
         cur.execute("SELECT 1 FROM Adoption_Transactions WHERE Pet_ID = ? AND Return_Date IS NULL", (pid,))
         if not cur.fetchone():
             conn.close()
-            print(
+            console.print(
                 "Can't set Adopted directly - there's no active adoption transaction for this pet. "
                 "Use 'Process Adoption Request' (Module 5) so a transaction record is created too."
             )
@@ -242,18 +243,18 @@ def update_status():
 
     if updated > 0:
         log_activity(current_user["Username"], "admin", f"Updated status for Pet ID {pid} to {status}")
-        print("Status Updated Successfully")
+        ui.success("Status Updated Successfully")
     else:
-        print("Pet ID Not Found.")
+        ui.error("Pet ID Not Found.")
 
 
 def delete_pet():
     while True:
-        print("\n========== DELETE PET ==========")
-        print("1. Delete by Pet ID")
-        print("2. Delete by Pet Name")
-        print("3. Delete All Records")
-        print("4. Back")
+        ui.section("DELETE PET")
+        console.print("[accent]1.[/accent] Delete by Pet ID")
+        console.print("[accent]2.[/accent] Delete by Pet Name")
+        console.print("[accent]3.[/accent] Delete All Records")
+        console.print("[accent]4.[/accent] Back")
         choice = input("Enter Choice : ")
 
         match choice:
@@ -271,11 +272,11 @@ def delete_pet():
 
                     if deleted > 0:
                         log_activity(current_user["Username"], "admin", f"Deleted Pet ID {pet_id}")
-                        print("Pet Deleted Successfully.")
+                        ui.success("Pet Deleted Successfully.")
                     else:
-                        print("Pet ID Not Found.")
+                        ui.error("Pet ID Not Found.")
                 else:
-                    print("Deletion Cancelled.")
+                    ui.error("Deletion Cancelled.")
 
             case "2":
                 pet_name = input("Enter Pet Name : ")
@@ -291,11 +292,11 @@ def delete_pet():
 
                     if deleted > 0:
                         log_activity(current_user["Username"], "admin", f"Deleted pet '{pet_name}'")
-                        print("Pet Deleted Successfully.")
+                        ui.success("Pet Deleted Successfully.")
                     else:
-                        print("Pet Name Not Found.")
+                        ui.error("Pet Name Not Found.")
                 else:
-                    print("Deletion Cancelled.")
+                    ui.error("Deletion Cancelled.")
 
             case "3":
                 confirm = input("Delete ALL pet records? (YES/NO) : ")
@@ -307,15 +308,15 @@ def delete_pet():
                     conn.close()
 
                     log_activity(current_user["Username"], "admin", "Deleted ALL pet records")
-                    print("All Pet Records Deleted Successfully.")
+                    ui.success("All Pet Records Deleted Successfully.")
                 else:
-                    print("Deletion Cancelled.")
+                    ui.error("Deletion Cancelled.")
 
             case "4":
                 return
 
             case _:
-                print("Invalid Choice")
+                ui.error("Invalid Choice")
 
 
 def pet_management_menu_admin(user):
@@ -323,14 +324,14 @@ def pet_management_menu_admin(user):
     current_user = user
 
     while True:
-        print("\n========= PET INVENTORY =========")
-        print("1. Add New Pet")
-        print("2. View All Pets")
-        print("3. Update Pet Age")
-        print("4. Update Health Status")
-        print("5. Update Adoption Status")
-        print("6. Delete Pet")
-        print("7. Back")
+        ui.section("PET INVENTORY")
+        console.print("[accent]1.[/accent] Add New Pet")
+        console.print("[accent]2.[/accent] View All Pets")
+        console.print("[accent]3.[/accent] Update Pet Age")
+        console.print("[accent]4.[/accent] Update Health Status")
+        console.print("[accent]5.[/accent] Update Adoption Status")
+        console.print("[accent]6.[/accent] Delete Pet")
+        console.print("[accent]7.[/accent] Back")
         ch = input("Enter Choice : ")
 
         match ch:
@@ -349,4 +350,4 @@ def pet_management_menu_admin(user):
             case "7":
                 return
             case _:
-                print("Invalid Choice")
+                ui.error("Invalid Choice")

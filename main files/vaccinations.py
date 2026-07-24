@@ -8,9 +8,10 @@ Owner: Avishkar
 """
 
 from datetime import date, timedelta
-from tabulate import tabulate
 
 from db_functions import get_connection, log_activity
+import ui
+from ui import console
 
 # Set once when a dashboard opens; every other function reads from this.
 current_user = None
@@ -37,8 +38,8 @@ def list_pets():
     conn.close()
 
     if not rows:
-        print("No pets found in the system yet."); return
-    print(tabulate(rows, headers=["Pet ID", "Name", "Species", "Health Status", "Adoption Status"], tablefmt="grid"))
+        ui.warn("No pets found in the system yet."); return
+    ui.table(["Pet ID", "Name", "Species", "Health Status", "Adoption Status"], rows)
 
 
 def view_all_vaccinations():
@@ -55,8 +56,8 @@ def view_all_vaccinations():
     conn.close()
 
     if not rows:
-        print("No vaccination records yet."); return
-    print(tabulate(rows, headers=["Vacc. ID", "Pet Name", "Vaccine", "Administered", "Next Due", "Veterinarian"], tablefmt="grid"))
+        console.print("No vaccination records yet."); return
+    ui.table(["Vacc. ID", "Pet Name", "Vaccine", "Administered", "Next Due", "Veterinarian"], rows)
 
 
 def view_vaccinations_for_pet():
@@ -64,7 +65,7 @@ def view_vaccinations_for_pet():
     pet_id = input("Enter Pet ID: ").strip()
     pet = pet_exists(pet_id)
     if not pet:
-        print("No pet found with that ID."); return
+        console.print("No pet found with that ID."); return
 
     conn = get_connection()
     cur = conn.cursor()
@@ -77,9 +78,9 @@ def view_vaccinations_for_pet():
     conn.close()
 
     if not rows:
-        print(f"No vaccination records found for {pet[1]}."); return
-    print(f"\nVaccination history for {pet[1]}:")
-    print(tabulate(rows, headers=["Vaccine", "Administered", "Next Due", "Veterinarian"], tablefmt="grid"))
+        ui.warn(f"No vaccination records found for {pet[1]}."); return
+    ui.section(f"Vaccination history for {pet[1]}")
+    ui.table(["Vaccine", "Administered", "Next Due", "Veterinarian"], rows)
 
 
 # ---------------------------------------------------------------------
@@ -87,17 +88,17 @@ def view_vaccinations_for_pet():
 # ---------------------------------------------------------------------
 
 def record_vaccination():
-    print("\n-- Record New Vaccination --")
+    ui.section("Record New Vaccination")
     list_pets()
     pet_id = input("Enter Pet ID: ").strip()
 
     pet = pet_exists(pet_id)
     if not pet:
-        print("No pet found with that ID."); return
+        console.print("No pet found with that ID."); return
 
     vaccine_name = input("Vaccine Name: ").strip()
     if not vaccine_name:
-        print("Vaccine name is required."); return
+        console.print("Vaccine name is required."); return
 
     date_administered = input(f"Administration Date [YYYY-MM-DD, blank = today ({date.today()})]: ").strip()
     if not date_administered:
@@ -117,7 +118,7 @@ def record_vaccination():
     conn.close()
 
     log_activity(current_user["Username"], "admin", f"Recorded vaccination '{vaccine_name}' for Pet ID {pet_id}")
-    print(f"Vaccination record added for {pet[1]} (Pet ID {pet_id}).")
+    ui.success(f"Vaccination record added for {pet[1]} (Pet ID {pet_id}).")
 
 
 # ---------------------------------------------------------------------
@@ -125,7 +126,7 @@ def record_vaccination():
 # ---------------------------------------------------------------------
 
 def edit_vaccination():
-    print("\n-- Edit Vaccination Record --")
+    ui.section("Edit Vaccination Record")
     view_all_vaccinations()
     vacc_id = input("Enter Vaccination ID to edit: ").strip()
 
@@ -134,11 +135,11 @@ def edit_vaccination():
     cur.execute("SELECT * FROM Vaccinations WHERE Vaccination_ID = ?", (vacc_id,))
     record = cur.fetchone()
     if not record:
-        print("No vaccination record found with that ID."); conn.close(); return
+        console.print("No vaccination record found with that ID."); conn.close(); return
 
     _, pet_id, vaccine_name, date_administered, next_due_date, veterinarian = record
 
-    print("\n-- Edit (leave blank to keep current value) --")
+    ui.section("Edit (leave blank to keep current value)")
     new_vaccine = input(f"Vaccine Name [{vaccine_name}]: ").strip() or vaccine_name
     new_date_admin = input(f"Administration Date [{date_administered}]: ").strip() or date_administered
     new_next_due = input(f"Next Due Date [{next_due_date}]: ").strip() or next_due_date
@@ -154,7 +155,7 @@ def edit_vaccination():
     conn.close()
 
     log_activity(current_user["Username"], "admin", f"Edited vaccination record {vacc_id}")
-    print("Vaccination record updated successfully.")
+    ui.success("Vaccination record updated successfully.")
 
 
 # ---------------------------------------------------------------------
@@ -162,7 +163,7 @@ def edit_vaccination():
 # ---------------------------------------------------------------------
 
 def due_date_alerts():
-    print("\n-- Vaccination Due Date Alerts --")
+    ui.section("Vaccination Due Date Alerts")
     days = input("Show vaccinations due within how many days? [default 30]: ").strip()
     days = int(days) if days.isdigit() else 30
 
@@ -183,20 +184,20 @@ def due_date_alerts():
     conn.close()
 
     if not rows:
-        print(f"No vaccinations due within the next {days} days."); return
+        ui.warn(f"No vaccinations due within the next {days} days."); return
 
-    print(tabulate(rows, headers=["Pet Name", "Vaccine", "Next Due Date", "Status"], tablefmt="grid"))
+    ui.table(["Pet Name", "Vaccine", "Next Due Date", "Status"], rows)
     log_activity(current_user["Username"], "admin", f"Viewed vaccination due-date alerts ({days} day window)")
 
 
 def flag_medically_ineligible():
-    print("\n-- Flag Pet as Medically Ineligible --")
+    ui.section("Flag Pet as Medically Ineligible")
     list_pets()
     pet_id = input("Enter Pet ID to flag: ").strip()
 
     pet = pet_exists(pet_id)
     if not pet:
-        print("No pet found with that ID."); return
+        console.print("No pet found with that ID."); return
 
     reason = input("Reason / notes (optional): ").strip()
 
@@ -224,7 +225,7 @@ def flag_medically_ineligible():
     conn.close()
 
     log_activity(current_user["Username"], "admin", f"Flagged Pet ID {pet_id} as medically ineligible")
-    print(f"{pet[1]} (Pet ID {pet_id}) has been flagged as medically ineligible for adoption.")
+    ui.error(f"{pet[1]} (Pet ID {pet_id}) has been flagged as medically ineligible for adoption.")
 
 
 # =======================================================================
@@ -236,10 +237,10 @@ def adopter_vaccination_dashboard(user):
     current_user = user
 
     while True:
-        print(f"\n--- Vaccination Records ({current_user['Full_Name']}) ---")
-        print("1. View All Vaccination Records")
-        print("2. View Vaccination Records for a Specific Pet")
-        print("3. Back")
+        ui.header(f"Vaccination Records ({current_user['Full_Name']})", icon="🐾")
+        console.print("[accent]1.[/accent] View All Vaccination Records")
+        console.print("[accent]2.[/accent] View Vaccination Records for a Specific Pet")
+        console.print("[accent]3.[/accent] Back")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -250,7 +251,7 @@ def adopter_vaccination_dashboard(user):
             case "3":
                 return
             case _:
-                print("Invalid option.")
+                ui.error("Invalid option.")
 
 
 # =======================================================================
@@ -262,13 +263,13 @@ def admin_vaccination_dashboard(user):
     current_user = user
 
     while True:
-        print(f"\n--- Manage Vaccination Records ({current_user['Full_Name']}) ---")
-        print("1. Record New Vaccination           (4.1)")
-        print("2. Edit Vaccination Record           (4.2)")
-        print("3. View Vaccination Records          (read-only lookup)")
-        print("4. Vaccination Due Date Alerts        (4.3)")
-        print("5. Flag Pet as Medically Ineligible   (4.3)")
-        print("6. Back")
+        ui.header(f"Manage Vaccination Records ({current_user['Full_Name']})", icon="🐾")
+        console.print("[accent]1.[/accent] Record New Vaccination           (4.1)")
+        console.print("[accent]2.[/accent] Edit Vaccination Record           (4.2)")
+        console.print("[accent]3.[/accent] View Vaccination Records          (read-only lookup)")
+        console.print("[accent]4.[/accent] Vaccination Due Date Alerts        (4.3)")
+        console.print("[accent]5.[/accent] Flag Pet as Medically Ineligible   (4.3)")
+        console.print("[accent]6.[/accent] Back")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -285,4 +286,4 @@ def admin_vaccination_dashboard(user):
             case "6":
                 return
             case _:
-                print("Invalid option.")
+                ui.error("Invalid option.")

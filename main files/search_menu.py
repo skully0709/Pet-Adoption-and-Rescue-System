@@ -4,8 +4,9 @@ Access Level: Admin (Full Access) | Adopter (Available Pets Only)
 Owner: Kadambari
 """
 
-from tabulate import tabulate
 from db_functions import get_connection, AVAILABLE_SQL
+import ui
+from ui import console
 
 
 def search_menu(user=None):
@@ -13,16 +14,16 @@ def search_menu(user=None):
     cur = conn.cursor()
 
     while True:
-        print("\n========== PET SEARCH & DISCOVERY ==========")
-        print("1. Display All Available Pets")
-        print("2. Search by Name")
-        print("3. Search by Breed")
-        print("4. Search by Species")
-        print("5. Search by Age")
-        print("6. Search by Health Status")
-        print("7. Search by Shelter Location")
-        print("8. View Pet Details")
-        print("9. Back")
+        ui.section("PET SEARCH & DISCOVERY")
+        console.print("[accent]1.[/accent] Display All Available Pets")
+        console.print("[accent]2.[/accent] Search by Name")
+        console.print("[accent]3.[/accent] Search by Breed")
+        console.print("[accent]4.[/accent] Search by Species")
+        console.print("[accent]5.[/accent] Search by Age")
+        console.print("[accent]6.[/accent] Search by Health Status")
+        console.print("[accent]7.[/accent] Search by Shelter Location")
+        console.print("[accent]8.[/accent] View Pet Details")
+        console.print("[accent]9.[/accent] Back")
         choice = input("\nEnter Choice : ")
 
         match choice:
@@ -33,9 +34,9 @@ def search_menu(user=None):
                 """)
                 data = cur.fetchall()
                 if data:
-                    print(tabulate(data, headers=["Pet ID", "Name", "Species", "Breed", "Age", "Health"], tablefmt="grid"))
+                    ui.table(["Pet ID", "Name", "Species", "Breed", "Age", "Health"], data)
                 else:
-                    print("No pets available.")
+                    ui.warn("No pets available.")
 
             case "2":
                 name = input("Enter Pet Name : ")
@@ -45,9 +46,9 @@ def search_menu(user=None):
                 """, ('%' + name + '%',))
                 data = cur.fetchall()
                 if data:
-                    print(tabulate(data, headers=["Pet ID", "Name", "Species", "Breed", "Age", "Health"], tablefmt="grid"))
+                    ui.table(["Pet ID", "Name", "Species", "Breed", "Age", "Health"], data)
                 else:
-                    print("Pet not found.")
+                    ui.error("Pet not found.")
 
             case "3":
                 breed = input("Enter Breed : ")
@@ -57,9 +58,9 @@ def search_menu(user=None):
                 """, ('%' + breed + '%',))
                 data = cur.fetchall()
                 if data:
-                    print(tabulate(data, headers=["Pet ID", "Name", "Species", "Breed", "Age", "Health"], tablefmt="grid"))
+                    ui.table(["Pet ID", "Name", "Species", "Breed", "Age", "Health"], data)
                 else:
-                    print("No matching pets.")
+                    ui.error("No matching pets.")
 
             case "4":
                 species = input("Enter Species : ")
@@ -69,9 +70,9 @@ def search_menu(user=None):
                 """, (species,))
                 data = cur.fetchall()
                 if data:
-                    print(tabulate(data, headers=["Pet ID", "Name", "Species", "Breed", "Age", "Health"], tablefmt="grid"))
+                    ui.table(["Pet ID", "Name", "Species", "Breed", "Age", "Health"], data)
                 else:
-                    print("No pets found.")
+                    ui.warn("No pets found.")
 
             case "5":
                 age = int(input("Enter Age : "))
@@ -81,9 +82,9 @@ def search_menu(user=None):
                 """, (age,))
                 data = cur.fetchall()
                 if data:
-                    print(tabulate(data, headers=["Pet ID", "Name", "Species", "Breed", "Age", "Health"], tablefmt="grid"))
+                    ui.table(["Pet ID", "Name", "Species", "Breed", "Age", "Health"], data)
                 else:
-                    print("No pets found.")
+                    ui.warn("No pets found.")
 
             case "6":
                 health = input("Enter Health Status : ")
@@ -93,9 +94,9 @@ def search_menu(user=None):
                 """, (health,))
                 data = cur.fetchall()
                 if data:
-                    print(tabulate(data, headers=["Pet ID", "Name", "Species", "Breed", "Age", "Health"], tablefmt="grid"))
+                    ui.table(["Pet ID", "Name", "Species", "Breed", "Age", "Health"], data)
                 else:
-                    print("No pets found.")
+                    ui.warn("No pets found.")
 
             case "7":
                 location = input("Enter Location : ")
@@ -107,9 +108,9 @@ def search_menu(user=None):
                 """, ('%' + location + '%',))
                 data = cur.fetchall()
                 if data:
-                    print(tabulate(data, headers=["Pet ID", "Name", "Species", "Breed", "Age", "Shelter", "Location"], tablefmt="grid"))
+                    ui.table(["Pet ID", "Name", "Species", "Breed", "Age", "Shelter", "Location"], data)
                 else:
-                    print("No Available pets found in this location.")
+                    console.print("No Available pets found in this location.")
 
             case "8":
                 petid = int(input("Enter Pet ID : "))
@@ -134,13 +135,13 @@ def search_menu(user=None):
                         ["Vaccine", row[9]], ["Vaccinated On", row[10]],
                         ["Next Due", row[11]], ["Veterinarian", row[12]],
                     ]
-                    print(tabulate(details, tablefmt="grid"))
+                    ui.key_value_panel(details, title=f"Pet Details — {row[1]}")
                 else:
-                    print("Pet not found.")
+                    ui.error("Pet not found.")
 
             case "9":
                 conn.close()
                 return
 
             case _:
-                print("Invalid Choice")
+                ui.error("Invalid Choice")
