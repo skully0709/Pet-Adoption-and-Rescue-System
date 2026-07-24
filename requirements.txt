@@ -1,0 +1,5 @@
+tabulate
+matplotlib
+python-dotenv
+bcrypt
+reportlab

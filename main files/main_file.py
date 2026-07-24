@@ -11,9 +11,9 @@ from tabulate import tabulate
 
 from db_functions import (
     get_connection, hash_password, verify_password, needs_rehash, is_valid_email,
-    is_valid_phone, is_strong_password, is_valid_username, generate_code,
-    send_verification_email, verify_with_otp, get_non_empty_input, pause,
-    log_activity, table_name, id_column, find_user, username_or_email_exists,
+    is_valid_phone, is_strong_password, is_valid_username,
+    verify_with_otp, get_non_empty_input, pause,
+    log_activity, table_name, id_column, find_user,
     email_exists, username_exists, phone_exists,
 )
 
@@ -23,6 +23,7 @@ from vaccinations import admin_vaccination_dashboard, adopter_vaccination_dashbo
 from adoption_transaction import adopter_adoption_dashboard, admin_adoption_dashboard
 from donations import adopter_donation_dashboard, admin_donation_dashboard
 from reports_generation import open_dashboard
+from notifications import admin_notifications_menu, adopter_notifications_menu
 
 
 # ---------------------------------------------------------------------
@@ -492,11 +493,12 @@ def adopter_account_menu(user):
 
 def adopter_pets_menu(user):
     while True:
-        print(f"\n--- Pets & Adoption ---")
+        print("\n--- Pets & Adoption ---")
         print("1. Browse / Search Available Pets ")
         print("2. View Pet Vaccination Records ")
         print("3. Request Adoption / My History ")
-        print("4. Back")
+        print("4. Notifications & Vet Locator ")
+        print("5. Back")
         choice = input("Select an option: ").strip()
 
         try:
@@ -508,6 +510,8 @@ def adopter_pets_menu(user):
                 case "3":
                     adopter_adoption_dashboard(user)
                 case "4":
+                    adopter_notifications_menu(user)
+                case "5":
                     return
                 case _:
                     print("Invalid option.")
@@ -528,7 +532,8 @@ def admin_dashboard(user):
         print("3. Pets, Medical & Adoptions")
         print("4. Donation Management")
         print("5. Analytics Dashboard")
-        print("6. Logout")
+        print("6. Notifications, Vet Directory & Reminders")
+        print("7. Logout")
         choice = input("Select an option: ").strip()
 
         try:
@@ -544,6 +549,8 @@ def admin_dashboard(user):
                 case "5":
                     open_dashboard(user)
                 case "6":
+                    admin_notifications_menu(user)
+                case "7":
                     print("Logged out.")
                     return
                 case _:

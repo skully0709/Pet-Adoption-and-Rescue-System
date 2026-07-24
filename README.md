@@ -1,6 +1,108 @@
 # Pet Adoption & Rescue Management System
 
-## Bug Fixes in This Version
+## Version History
+
+### v0.2.2 - Donations Reporting Gap + Duplicate Veterinarian Prevention
+
+1. **The Analytics Dashboard (Module 6) never reported on Donations.**
+   `Donations` has its own full workflow (self-reported/admin-recorded,
+   Pending/Confirmed/Rejected, invoice emails) but was completely absent
+   from every report, plot, and PDF-email option - an admin using the
+   dashboard had no way to see donation totals or history without
+   switching to the separate Donation Management menu. Added: a
+   Donations Report (on-screen, mirrors the existing donation summary
+   with Confirmed/Pending totals), a "Plot Donations by Purpose" chart
+   (confirmed totals grouped by purpose), and an "Email Donations Report
+   (PDF)" option - full parity with Pets, Vaccinations, and Transactions.
+2. **`add_veterinarian()` had no duplicate check.** Unlike `seed_vets.py`
+   (which skips a vet if the name already exists), the actual in-app "Add
+   Veterinarian" admin menu option would silently insert an exact
+   duplicate - same name, clinic, location - with no warning, showing
+   twice in every adopter's vet-locator search. Fixed: adding a vet whose
+   name and location match an existing entry now shows what's already on
+   file and asks for confirmation before creating a second record.
+
+### v0.2.1 - Adoption-Status Integrity Fixes + Data Migration
+
+Two related bugs let a pet's `Adoption_Status` drift out of sync with the
+`Adoption_Transactions` ledger (the same class of issue v0.1 partly fixed,
+but not closed off completely):
+
+1. **`update_status()` (`pet_management.py`) could set a pet straight to
+   `Adopted` or `Pending` with no connection to `Adoption_Transactions`.**
+   An admin using the manual "Update Adoption Status" option could adopt a
+   pet without ever creating a transaction record, or force a `Pending`
+   state with no adopter attached. Fixed: the manual option no longer
+   offers `Pending` at all (that state should only ever come from a real
+   `request_adoption()` call), and setting `Adopted` now requires an
+   existing active transaction for that pet - otherwise it's refused with
+   a message pointing at the real "Process Adoption Request" flow.
+2. **`request_adoption()` (`adoption_transaction.py`) never checked for an
+   existing active transaction before accepting a new request.** The
+   `has_active_transaction()` helper already existed and was used by
+   `process_adoption()`, but not by `request_adoption()`, so a pet whose
+   status had drifted back to `Available` (e.g. via bug #1) could be
+   "requested" a second time while its original transaction was still
+   open. Fixed: `request_adoption()` now calls `has_active_transaction()`
+   and refuses the request if one is found.
+
+Together these two gaps had already corrupted one real pet record before
+the fix (see the data migration below) - an admin manually reset an
+adopted pet back to `Available`, and a second adopter's request was then
+silently accepted on top of the still-open original adoption.
+
+**Data migration.** An existing production database (pre-v0.2 schema) was
+migrated onto the current schema. All rows were carried over unchanged
+except:
+- 11 accounts (5 admins, 6 adopters) had a corrupted password hash - 63
+  characters instead of the 64 a real SHA-256 digest always has. Tracing
+  the truncated value identified it as `sha256("123456")` missing its
+  last character, so every one of these accounts' real password is
+  `123456`; the hash was corrupted outside the app (not something this
+  codebase's `hash_password()`/`hashlib` calls can produce). Repaired by
+  re-hashing `123456` correctly with the app's own bcrypt
+  `hash_password()` - same password, working hash, no user action needed.
+- The pet corrupted by the two bugs above was corrected to `Adopted`
+  (matching its still-open transaction), with `Requested_By` cleared.
+- 5 `Activity_log` entries referencing donations that no longer exist in
+  `Donations` were left as-is - `sqlite_sequence` confirms those
+  donations were genuinely created and later removed from `Donations`
+  outside the app (which never deletes donation rows), so the log is a
+  correct historical record, not a bug.
+
+### v0.2 - Notifications, Reminders & Vet Locator
+New features added on top of v0.1:
+
+- **Email PDF reports.** Admins can generate the Available Pets, Overdue
+  Vaccinations, and Adoption Transactions reports as formatted PDFs and
+  email them straight from the Analytics Dashboard (`pdf_reports.py`,
+  new options in `reports_generation.py`).
+- **Nearby veterinarian locator.** A new `Veterinarians` directory
+  (admin-managed) that adopters can search by location to find vets near
+  them. Matching is text-based (no maps API/internet dependency) - it
+  compares an adopter's saved or entered location against each vet's
+  location, falling back to showing the full directory if nothing matches.
+- **Vaccination reminder notifications (email).** Admins can send (or
+  schedule via `send_reminders.py` + cron/Task Scheduler) email reminders
+  to adopters whose pets have a vaccination due soon. Each adopter can
+  opt in/out from their dashboard, and every send attempt is recorded in
+  a new `Notification_Log` table for auditing.
+- **Upcoming vaccinations dashboard.** A dedicated view (admin: all pets;
+  adopter: just their own adopted pets) listing every upcoming vaccination
+  with days remaining, separate from the existing overdue-only alert.
+- **Sample vet data.** `seed_vets.py` inserts a starter set of
+  veterinarians (across several Indian cities) so the locator has
+  something to show right after setup. Safe to run more than once.
+
+New module: `notifications.py` (Module 7). New tables: `Veterinarians`,
+`Notification_Log`. New columns: `Adopters.Notify_Email`,
+`Vaccinations.Reminder_Sent_On`.
+
+Run `python "main files/db_setup.py"` after pulling this version - it adds
+the new tables/columns to your existing database without touching your
+data. Safe to run more than once.
+
+### v0.1 - Initial Release + Pending-Request Bug Fixes
 
 This version fixes the issue where the adoption-transaction table and
 pending-request list weren't updating correctly. Root causes found and fixed:
@@ -9,6 +111,7 @@ pending-request list weren't updating correctly. Root causes found and fixed:
    only flipped a pet's status to `Pending` - it never recorded which adopter asked
    for it. When an admin later processed the request, they had to manually type an
    adopter's username from memory, with nothing to check it against. A typo or a
+
    wrong guess would silently create the adoption transaction for the *wrong*
    adopter, or leave the real requester with nothing in their history.
    **Fix:** added `Pets.Requested_By`, filled in automatically by
@@ -82,22 +185,33 @@ A console-based, menu-driven Python application for managing pet adoption and re
 
 ### Module 6: Analytics Dashboard
 - Admin-only analytics and reporting
-- Tabular reports: available pets, overdue vaccinations
+- Tabular reports: available pets, overdue vaccinations, donations *(v0.2.2)*
 - Matplotlib visualizations:
   - Adoption trends (line chart)
   - Species distribution (pie chart)
   - Shelter occupancy (bar chart)
+  - Donations by purpose (bar chart) *(v0.2.2)*
+- **(v0.2)** Email any report as a formatted PDF, including donations *(v0.2.2)*
+
+### Module 7: Notifications, Vet Locator & Reminders *(new in v0.2)*
+- Admin-managed veterinarian directory with location-based search for adopters
+- Vaccination due-date reminders sent by email
+- Per-adopter notification preferences (email opt-in)
+- Upcoming vaccinations dashboard (admin: all pets; adopter: their own pets)
+- Manual "send now" from the dashboard, or scheduled via `send_reminders.py`
 
 ## Tech Stack
 
 - **Language:** Python 3.10+
 - **Database:** SQLite3
 - **UI:** Console-based (menu-driven terminal interface)
-- **Dependencies:**
+- **Dependencies:** (see `requirements.txt`)
   - `tabulate` — formatted table output
   - `matplotlib` — data visualization and analytics charts
-  - `smtplib` — email verification codes
-  - `hashlib` — SHA-256 password hashing
+  - `python-dotenv` — loads SMTP credentials from `.env`
+  - `bcrypt` — password hashing
+  - `smtplib` — email verification codes, reports, and reminders
+  - `reportlab` *(v0.2)* — PDF report generation
 
 ## Project Structure
 
@@ -107,12 +221,18 @@ Pet-Adoption-and-Rescue-System/
 │   ├── run.py                    # Entry point — run this to start the app
 │   ├── main_file.py              # Module 1: authentication & role management
 │   ├── db_functions.py           # Shared SQLite connection, password hashing, email, logging
+│   ├── db_setup.py               # Schema creation + migrations — run this after every update
 │   ├── pet_management.py         # Module 2: pet inventory CRUD (admin only)
 │   ├── search_menu.py            # Module 3: pet search & discovery
 │   ├── vaccinations.py           # Module 4: vaccination & medical records
 │   ├── adoption_transaction.py   # Module 5: adoption request/approval workflow
-│   └── module6_analytics.py      # Module 6: analytics dashboard & visualizations
-├── documentation/               # Project documentation
+│   ├── donations.py              # Donation tracking & receipts
+│   ├── reports_generation.py     # Module 6: analytics dashboard & visualizations
+│   ├── pdf_reports.py            # (v0.2) PDF report builder used by Module 6
+│   ├── notifications.py          # (v0.2) Module 7: vet locator, reminders, notification prefs
+│   └── send_reminders.py         # (v0.2) Standalone script for cron/Task Scheduler
+├── generated_reports/            # (v0.2) PDFs created by "Email Report" — git-ignored
+├── documentation/                # Project documentation
 └── README.md                     # This file
 ```
 
@@ -132,7 +252,7 @@ Pet-Adoption-and-Rescue-System/
 
 2. **Install required dependencies:**
    ```bash
-   pip install tabulate matplotlib python-dotenv
+   pip install -r requirements.txt
    ```
 
 3. **Configure environment variables:**
@@ -141,35 +261,54 @@ Pet-Adoption-and-Rescue-System/
    - `.env` is excluded from Git by `.gitignore`, so your credentials stay local
 
 4. **Initialize the database:**
-   - The SQLite database schema must be created before running the application
-   - See the [Database Schema](#database-schema) section below for the SQL script
+   ```bash
+   python "main files/db_setup.py"
+   ```
+   This creates every table if it doesn't exist yet, and safely adds any
+   new columns/tables from later versions to an existing database. Safe to
+   run more than once.
+
+   Optionally, seed the vet directory with sample data so the locator
+   has something to show right away:
+   ```bash
+   python "main files/seed_vets.py"
+   ```
 
 5. **Run the application:**
    ```bash
-   python main\ files/run.py
+   python "main files/run.py"
    ```
+
+6. **(Optional) Schedule automatic reminders:**
+   See the comment header in `main files/send_reminders.py` for cron /
+   Task Scheduler setup so vaccination reminders go out daily without an
+   admin needing to trigger them manually.
 
 ## Database Schema
 
-The system uses SQLite with 7 tables:
+The system uses SQLite. Core tables:
 
 - **Administrators** — admin user accounts and permissions
-- **Adopters** — adopter user profiles and preferences
+- **Adopters** — adopter user profiles and preferences (incl. `Notify_Email` opt-in, v0.2)
 - **Activity_log** — audit trail of all system activities
 - **Shelters** — shelter/location information
 - **Pets** — pet inventory (linked to Shelters via foreign key)
-- **Vaccinations** — vaccination and medical records (linked to Pets)
+- **Vaccinations** — vaccination and medical records, linked to Pets (incl. `Reminder_Sent_On`, v0.2)
 - **Adoption_Transactions** — adoption history (linked to both Pets and Adopters)
+- **Donations** — donation records and receipts
+
+New in v0.2:
+- **Veterinarians** — admin-managed vet directory (name, clinic, location, phone, email, specialty) used by the nearby-vet locator
+- **Notification_Log** — audit trail of every email notification attempt (recipient, channel, subject, status, timestamp)
 
 Foreign key relationships:
 - Pets → Shelters
 - Vaccinations → Pets
 - Adoption_Transactions → Pets, Adopters
+- Donations → Adopters
 
-**To create the database schema:**
-```sql
--- Paste your SQL seed script here
-```
+The full schema (and every migration) lives in `main files/db_setup.py` —
+run it after cloning or pulling any update rather than pasting SQL by hand.
 
 ## Usage Flow
 
@@ -187,6 +326,7 @@ Foreign key relationships:
    - **View Pet Details** — see full information and vaccination records
    - **Submit Adoption Request** — apply to adopt a pet (Module 5)
    - **View My Applications** — track adoption request status
+   - **Notifications & Vet Locator** — find nearby vets, view your pets' upcoming vaccinations, and set email reminder preferences (Module 7, v0.2)
    - **Profile** — manage your account and preferences
 
 ### For Administrators
@@ -195,7 +335,8 @@ Foreign key relationships:
    - **Pet Management** — add, update, delete, and manage pet inventory (Module 2)
    - **Vaccination Management** — track medical records and flag ineligible pets (Module 4)
    - **Adoption Approvals** — review and approve/reject adoption requests (Module 5)
-   - **Analytics** — view reports and visualizations (Module 6)
+   - **Analytics** — view reports, plot charts, and email PDF reports (Module 6)
+   - **Notifications, Vet Directory & Reminders** — manage the vet directory, view the upcoming vaccinations dashboard, and send email reminders (Module 7, v0.2)
    - **User Management** — manage accounts and permissions
    - **Activity Logs** — audit system activities
 

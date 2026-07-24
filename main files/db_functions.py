@@ -14,13 +14,13 @@ import smtplib
 import bcrypt
 from datetime import datetime, timedelta
 from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from email.mime.base import MIMEBase
+from email import encoders
 from dotenv import load_dotenv
 
 # import mysql.connector   # pip install mysql-connector-python
 
-# Loads variables from a local .env file (never committed to Git) into the
-# environment, so SENDER_EMAIL / SENDER_PASSWORD below can be read with
-# os.getenv() instead of being hardcoded in this file.
 load_dotenv()
 
 
@@ -59,19 +59,9 @@ def get_connection():
     return sqlite3.connect(DB_NAME)
 
 
-# ---------------------------------------------------------------------
-# MYSQL SWITCH
-# To move the whole system to MySQL: comment out the sqlite3 get_connection
-# above, uncomment this one, uncomment the mysql.connector import at the
-# top, and fill in your host/user/password/database.
-#
-# IMPORTANT: every query in every module uses "?" as the placeholder
-# (sqlite3 style). mysql.connector needs "%s" instead, so every
-# cur.execute("... WHERE X=?", (val,)) across all files would need its
-# "?" changed to "%s". The connection/cursor object itself is used the
-# same way after that (cur.execute, cur.fetchone, cur.fetchall,
-# cur.rowcount, conn.commit, conn.close) so nothing else changes.
-# ---------------------------------------------------------------------
+# To switch to MySQL: swap get_connection() for the one below, uncomment
+# the mysql.connector import above, and change every "?" placeholder in
+# every query to "%s" (mysql.connector's style instead of sqlite3's).
 
 # def get_connection():
 #     return mysql.connector.connect(
@@ -179,6 +169,86 @@ def send_verification_email(to_email, code):
         print(f"Verification code sent to {to_email}.")
     except Exception as e:
         print(f"Could not send email ({e}).")
+
+
+def log_notification(recipient, channel, subject, status):
+    """Records every notification attempt to Notification_Log for
+    auditing. Never raises, so a logging failure can't take down the
+    notification it's trying to record."""
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO Notification_Log (Recipient, Channel, Subject, Status) VALUES (?, ?, ?, ?)",
+            (recipient, channel, subject, status),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+
+def send_email(to_email, subject, text_body, html_body=None, attachment_path=None, attachment_name=None):
+    """General-purpose email sender used by every module that needs to
+    email something (reports, receipts, reminders). Supports a plain-text
+    body, an optional HTML alternative, and an optional single file
+    attachment (e.g. a generated PDF report).
+
+    Returns True if the email was sent, False otherwise (missing SMTP
+    config, missing recipient, or a send error - all non-fatal)."""
+
+    if not to_email:
+        print("No recipient email on file - email not sent.")
+        return False
+
+    if not SENDER_EMAIL or not SENDER_PASSWORD:
+        print(
+            "Email not sent: SENDER_EMAIL / SENDER_PASSWORD are not set. "
+            "Copy .env.example to .env and fill in your SMTP credentials."
+        )
+        log_notification(to_email, "email", subject, "failed: SMTP not configured")
+        return False
+
+    if html_body or attachment_path:
+        message = MIMEMultipart("mixed")
+        body_container = MIMEMultipart("alternative") if html_body else None
+        if body_container:
+            body_container.attach(MIMEText(text_body, "plain"))
+            body_container.attach(MIMEText(html_body, "html"))
+            message.attach(body_container)
+        else:
+            message.attach(MIMEText(text_body, "plain"))
+    else:
+        message = MIMEText(text_body)
+
+    message["Subject"] = subject
+    message["From"] = SENDER_EMAIL
+    message["To"] = to_email
+
+    if attachment_path:
+        try:
+            with open(attachment_path, "rb") as f:
+                part = MIMEBase("application", "octet-stream")
+                part.set_payload(f.read())
+            encoders.encode_base64(part)
+            name = attachment_name or os.path.basename(attachment_path)
+            part.add_header("Content-Disposition", f'attachment; filename="{name}"')
+            message.attach(part)
+        except OSError as e:
+            print(f"Could not attach file ({e}). Sending email without attachment.")
+
+    try:
+        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=10) as server:
+            server.starttls()
+            server.login(SENDER_EMAIL, SENDER_PASSWORD)
+            server.sendmail(SENDER_EMAIL, to_email, message.as_string())
+        print(f"Email sent to {to_email}.")
+        log_notification(to_email, "email", subject, "sent")
+        return True
+    except Exception as e:
+        print(f"Could not send email ({e}).")
+        log_notification(to_email, "email", subject, f"failed: {e}")
+        return False
 
 
 def verify_with_otp(email):

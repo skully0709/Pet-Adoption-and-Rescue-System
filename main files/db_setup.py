@@ -103,12 +103,42 @@ CREATE TABLE IF NOT EXISTS Donations (
     Status         TEXT NOT NULL DEFAULT 'Confirmed',
     FOREIGN KEY (Adopter_Id) REFERENCES Adopters(Adopter_Id)
 );
+
+-- Added in v0.2 --------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS Veterinarians (
+    Vet_ID       INTEGER PRIMARY KEY AUTOINCREMENT,
+    Name         TEXT NOT NULL,
+    Clinic_Name  TEXT,
+    Location     TEXT NOT NULL,
+    Phone        TEXT NOT NULL,
+    Email        TEXT NOT NULL,
+    Specialty    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS Notification_Log (
+    Log_Id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    Recipient  TEXT NOT NULL,
+    Channel    TEXT NOT NULL,
+    Subject    TEXT,
+    Status     TEXT NOT NULL,
+    Sent_At    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
 def column_exists(cur, table, column):
     cur.execute(f"PRAGMA table_info({table})")
     return any(row[1] == column for row in cur.fetchall())
+
+
+def column_is_not_null(cur, table, column):
+    cur.execute(f"PRAGMA table_info({table})")
+    for row in cur.fetchall():
+        # PRAGMA table_info row layout: (cid, name, type, notnull, dflt_value, pk)
+        if row[1] == column:
+            return bool(row[3])
+    return False
 
 
 def main():
@@ -145,6 +175,61 @@ def main():
         cur.execute("ALTER TABLE Donations ADD COLUMN Status TEXT NOT NULL DEFAULT 'Confirmed'")
     else:
         print("Donations.Status already present, nothing to migrate.")
+
+    # 5. (v0.2) Per-adopter email reminder opt-in, defaulting to enabled so
+    #    existing adopters keep getting reminders unless they turn it off.
+    if not column_exists(cur, "Adopters", "Notify_Email"):
+        print("Migrating: adding Adopters.Notify_Email ...")
+        cur.execute("ALTER TABLE Adopters ADD COLUMN Notify_Email INTEGER NOT NULL DEFAULT 1")
+    else:
+        print("Adopters.Notify_Email already present, nothing to migrate.")
+
+    # 6. (v0.2) Track the last date a reminder was sent for a vaccination
+    #    record, so run_vaccination_reminders() never emails/texts the same
+    #    upcoming due date twice.
+    if not column_exists(cur, "Vaccinations", "Reminder_Sent_On"):
+        print("Migrating: adding Vaccinations.Reminder_Sent_On ...")
+        cur.execute("ALTER TABLE Vaccinations ADD COLUMN Reminder_Sent_On TEXT")
+    else:
+        print("Vaccinations.Reminder_Sent_On already present, nothing to migrate.")
+
+    # 7. (v0.2.2) Phone and Email are now mandatory when adding a vet
+    #    (add_veterinarian() validates both before insert), so the schema
+    #    should reject a NULL/blank value too rather than relying on the
+    #    app layer alone. SQLite can't ALTER a column's NOT NULL flag
+    #    directly, so this rebuilds the table - safe to run more than
+    #    once, and it backs out (leaving the columns nullable) rather than
+    #    risk data loss if any existing row is still missing one.
+    if not (column_is_not_null(cur, "Veterinarians", "Phone") and column_is_not_null(cur, "Veterinarians", "Email")):
+        cur.execute("SELECT COUNT(*) FROM Veterinarians WHERE Phone IS NULL OR TRIM(Phone) = '' OR Email IS NULL OR TRIM(Email) = ''")
+        incomplete = cur.fetchone()[0]
+        if incomplete:
+            print(
+                f"Skipping Veterinarians.Phone/Email NOT NULL migration - {incomplete} existing "
+                "record(s) are missing a phone or email. Fill those in (Edit Veterinarian) and "
+                "rerun this script to enforce the constraint."
+            )
+        else:
+            print("Migrating: making Veterinarians.Phone and Veterinarians.Email NOT NULL ...")
+            cur.execute(
+                """CREATE TABLE Veterinarians_new (
+                    Vet_ID       INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Name         TEXT NOT NULL,
+                    Clinic_Name  TEXT,
+                    Location     TEXT NOT NULL,
+                    Phone        TEXT NOT NULL,
+                    Email        TEXT NOT NULL,
+                    Specialty    TEXT
+                )"""
+            )
+            cur.execute(
+                """INSERT INTO Veterinarians_new (Vet_ID, Name, Clinic_Name, Location, Phone, Email, Specialty)
+                   SELECT Vet_ID, Name, Clinic_Name, Location, Phone, Email, Specialty FROM Veterinarians"""
+            )
+            cur.execute("DROP TABLE Veterinarians")
+            cur.execute("ALTER TABLE Veterinarians_new RENAME TO Veterinarians")
+    else:
+        print("Veterinarians.Phone/Email already NOT NULL, nothing to migrate.")
 
     conn.commit()
     conn.close()

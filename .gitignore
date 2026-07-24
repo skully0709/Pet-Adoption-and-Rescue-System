@@ -17,6 +17,9 @@ env/
 *.db
 *.sqlite3
 
+# Generated PDF reports (v0.2) - regenerate on demand, don't commit
+generated_reports/
+
 # OS / editor cruft
 .DS_Store
 Thumbs.db

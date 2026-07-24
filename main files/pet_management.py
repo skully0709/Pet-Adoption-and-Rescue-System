@@ -192,27 +192,47 @@ def update_status():
     pid = int(input("Enter Pet ID : "))
 
     print("1. Available")
-    print("2. Pending")
-    print("3. Adopted")
+    print("2. Adopted (manual correction only - use 'Process Adoption Request' for a real adoption)")
     ch = input("Choose : ")
 
     match ch:
         case "1":
             status = "Available"
         case "2":
-            status = "Pending"
-        case _:
             status = "Adopted"
+        case _:
+            print("Invalid Choice."); return
 
     conn = get_connection()
     cur = conn.cursor()
 
+    cur.execute("SELECT Health_Status FROM Pets WHERE Pet_ID = ?", (pid,))
+    row = cur.fetchone()
+    if not row:
+        conn.close()
+        print("Pet ID Not Found.")
+        return
+
     if status == "Available":
-        cur.execute("SELECT Health_Status FROM Pets WHERE Pet_ID = ?", (pid,))
-        row = cur.fetchone()
-        if row and is_medically_ineligible(row[0]):
+        if is_medically_ineligible(row[0]):
             conn.close()
             print(f"This pet is medically ineligible for adoption ({row[0]}). Clear the medical flag before marking it Available.")
+            return
+
+    if status == "Adopted":
+        # Setting Adopted here must never happen without a matching row in
+        # Adoption_Transactions - otherwise the pet is "adopted" everywhere
+        # in the UI but invisible to transaction history, reports, and the
+        # vaccination-reminder join (which all key off Adoption_Transactions
+        # with Return_Date IS NULL). Refuse if one doesn't already exist,
+        # and point the admin at the workflow that creates one correctly.
+        cur.execute("SELECT 1 FROM Adoption_Transactions WHERE Pet_ID = ? AND Return_Date IS NULL", (pid,))
+        if not cur.fetchone():
+            conn.close()
+            print(
+                "Can't set Adopted directly - there's no active adoption transaction for this pet. "
+                "Use 'Process Adoption Request' (Module 5) so a transaction record is created too."
+            )
             return
 
     cur.execute("UPDATE Pets SET Adoption_Status = ?, Requested_By = NULL WHERE Pet_ID = ?", (status, pid))

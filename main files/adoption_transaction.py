@@ -116,6 +116,8 @@ def request_adoption():
         print(f"{pet[1]} is not currently available (status: {pet[2]})."); return
     if is_medically_ineligible(pet[3]):
         print(f"{pet[1]} is medically ineligible for adoption."); return
+    if has_active_transaction(pet_id):
+        print(f"{pet[1]} already has an active adoption on record - the status is out of sync. Contact an administrator."); return
 
     conn = get_connection()
     cur = conn.cursor()

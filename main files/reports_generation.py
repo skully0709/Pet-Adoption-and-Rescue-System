@@ -4,11 +4,13 @@ Access Level: Admin Only
 Owner: Shaun
 """
 
+import os
 from datetime import date
 from tabulate import tabulate
 import matplotlib.pyplot as plt
 
-from db_functions import get_connection, AVAILABLE_SQL
+from db_functions import get_connection, AVAILABLE_SQL, send_email, is_valid_email, log_activity
+from pdf_reports import build_pdf_report
 
 
 # ---------------------------------------------------------------------
@@ -32,29 +34,23 @@ def view_all_users():
 
 
 def view_transactions():
-    conn = get_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT t.Transaction_ID, p.Name, a.Full_Name, t.Adoption_Date, t.Return_Date
-        FROM Adoption_Transactions t
-        LEFT JOIN Pets p ON t.Pet_ID = p.Pet_ID
-        LEFT JOIN Adopters a ON t.Adopter_Id = a.Adopter_Id
-        ORDER BY t.Transaction_ID DESC
-    """)
-    rows = cur.fetchall()
-    conn.close()
-
+    rows = _fetch_transactions()
     if not rows:
         print("No transactions yet."); return
-    display = [[r[0], r[1], r[2], r[3], r[4] or "-", "Returned" if r[4] else "Active"] for r in rows]
-    print(tabulate(display, headers=["Txn ID", "Pet", "Adopter", "Adoption Date", "Return Date", "Status"], tablefmt="grid"))
+    print(tabulate(rows, headers=TRANSACTIONS_HEADERS, tablefmt="grid"))
 
 
 # ---------------------------------------------------------------------
 # 6.2  REPORT GENERATION
 # ---------------------------------------------------------------------
 
-def available_pets_report():
+AVAILABLE_PETS_HEADERS = ["Pet ID", "Name", "Species", "Breed", "Age", "Health"]
+OVERDUE_VACC_HEADERS = ["Pet Name", "Vaccine", "Due Date", "Veterinarian"]
+TRANSACTIONS_HEADERS = ["Txn ID", "Pet", "Adopter", "Adoption Date", "Return Date", "Status"]
+DONATIONS_HEADERS = ["Donation ID", "Date", "Donor", "Amount", "Payment Method", "Purpose", "Status"]
+
+
+def _fetch_available_pets():
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(f"""
@@ -63,13 +59,10 @@ def available_pets_report():
     """)
     rows = cur.fetchall()
     conn.close()
-
-    if not rows:
-        print("No pets currently available."); return
-    print(tabulate(rows, headers=["Pet ID", "Name", "Species", "Breed", "Age", "Health"], tablefmt="grid"))
+    return rows
 
 
-def overdue_vaccinations_report():
+def _fetch_overdue_vaccinations():
     today = str(date.today())
     conn = get_connection()
     cur = conn.cursor()
@@ -82,10 +75,110 @@ def overdue_vaccinations_report():
     """, (today,))
     rows = cur.fetchall()
     conn.close()
+    return rows
 
+
+def _fetch_transactions():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT t.Transaction_ID, p.Name, a.Full_Name, t.Adoption_Date, t.Return_Date
+        FROM Adoption_Transactions t
+        LEFT JOIN Pets p ON t.Pet_ID = p.Pet_ID
+        LEFT JOIN Adopters a ON t.Adopter_Id = a.Adopter_Id
+        ORDER BY t.Transaction_ID DESC
+    """)
+    rows = cur.fetchall()
+    conn.close()
+    return [[r[0], r[1], r[2], r[3], r[4] or "-", "Returned" if r[4] else "Active"] for r in rows]
+
+
+def _fetch_donations():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT d.Donation_ID, d.Donation_Date, COALESCE(a.Full_Name, d.Donor_Name),
+               d.Amount, d.Payment_Method, d.Purpose, d.Status
+        FROM Donations d
+        LEFT JOIN Adopters a ON d.Adopter_Id = a.Adopter_Id
+        ORDER BY d.Donation_ID DESC
+    """)
+    rows = cur.fetchall()
+    conn.close()
+    return rows
+
+
+def available_pets_report():
+    rows = _fetch_available_pets()
+    if not rows:
+        print("No pets currently available."); return
+    print(tabulate(rows, headers=AVAILABLE_PETS_HEADERS, tablefmt="grid"))
+
+
+def overdue_vaccinations_report():
+    rows = _fetch_overdue_vaccinations()
     if not rows:
         print("No overdue vaccinations."); return
-    print(tabulate(rows, headers=["Pet Name", "Vaccine", "Due Date", "Veterinarian"], tablefmt="grid"))
+    print(tabulate(rows, headers=OVERDUE_VACC_HEADERS, tablefmt="grid"))
+
+
+def donations_report():
+    rows = _fetch_donations()
+    if not rows:
+        print("No donations have been recorded yet."); return
+    display = [[r[0], r[1], r[2], f"{r[3]:.2f}", r[4], r[5], r[6]] for r in rows]
+    print(tabulate(display, headers=DONATIONS_HEADERS, tablefmt="grid"))
+    confirmed_total = sum(r[3] for r in rows if r[6] == "Confirmed")
+    pending_total = sum(r[3] for r in rows if r[6] == "Pending")
+    print(f"Confirmed total: {confirmed_total:.2f}" + (f"  |  Pending confirmation: {pending_total:.2f}" if pending_total else ""))
+
+
+# ---------------------------------------------------------------------
+# 6.2b  EMAIL REPORT AS PDF (v0.2)
+# ---------------------------------------------------------------------
+
+def _email_report_as_pdf(user, title, headers, rows):
+    """Builds a PDF for the given report and emails it to an address the
+    admin provides (defaulting to their own account email)."""
+    if not rows:
+        print(f"No data to report for '{title}' - nothing generated."); return
+
+    default_email = user.get("Email", "")
+    prompt = f"Send to email [{default_email}]: " if default_email else "Send to email: "
+    to_email = input(prompt).strip() or default_email
+    if not is_valid_email(to_email):
+        print("Invalid email address. Report not sent."); return
+
+    filepath = build_pdf_report(title, headers, rows, subtitle=f"Requested by {user['Full_Name']}")
+    print(f"PDF generated: {filepath}")
+
+    sent = send_email(
+        to_email,
+        subject=f"{title} - {date.today()}",
+        text_body=f"Attached is the '{title}' report generated on {date.today()}.",
+        attachment_path=filepath,
+        attachment_name=os.path.basename(filepath),
+    )
+    if sent:
+        log_activity(user["Username"], "admin", f"Emailed PDF report '{title}' to {to_email}")
+
+
+def email_available_pets_report(user):
+    _email_report_as_pdf(user, "Available Pets Report", AVAILABLE_PETS_HEADERS, _fetch_available_pets())
+
+
+def email_overdue_vaccinations_report(user):
+    _email_report_as_pdf(user, "Overdue Vaccinations Report", OVERDUE_VACC_HEADERS, _fetch_overdue_vaccinations())
+
+
+def email_transactions_report(user):
+    _email_report_as_pdf(user, "Adoption Transactions Report", TRANSACTIONS_HEADERS, _fetch_transactions())
+
+
+def email_donations_report(user):
+    rows = _fetch_donations()
+    display = [[r[0], r[1], r[2], f"{r[3]:.2f}", r[4], r[5], r[6]] for r in rows]
+    _email_report_as_pdf(user, "Donations Report", DONATIONS_HEADERS, display)
 
 
 # ---------------------------------------------------------------------
@@ -169,6 +262,34 @@ def plot_shelter_occupancy():
     plt.show()
 
 
+def plot_donations_by_purpose():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT Purpose, SUM(Amount)
+        FROM Donations
+        WHERE Status = 'Confirmed'
+        GROUP BY Purpose ORDER BY SUM(Amount) DESC
+    """)
+    rows = cur.fetchall()
+    conn.close()
+
+    if not rows:
+        print("No confirmed donation data to plot."); return
+
+    purposes = [r[0] for r in rows]
+    totals = [r[1] for r in rows]
+
+    plt.figure(figsize=(8, 5))
+    plt.bar(purposes, totals)
+    plt.title("Confirmed Donations by Purpose")
+    plt.xlabel("Purpose")
+    plt.ylabel("Total Amount")
+    plt.xticks(rotation=45)
+    plt.tight_layout()
+    plt.show()
+
+
 # =======================================================================
 # ADMIN DASHBOARD
 # =======================================================================
@@ -176,14 +297,20 @@ def plot_shelter_occupancy():
 def open_dashboard(user):
     while True:
         print(f"\n--- Analytics Dashboard ({user['Full_Name']}) ---")
-        print("1. View All Users               (6.1)")
-        print("2. View All Transactions         (6.1)")
-        print("3. Available Pets Report         (6.2)")
-        print("4. Overdue Vaccinations Report   (6.2)")
-        print("5. Plot Adoption Trends          (6.3)")
-        print("6. Plot Species Distribution     (6.3)")
-        print("7. Plot Shelter Occupancy        (6.3)")
-        print("8. Back")
+        print("1. View All Users                    (6.1)")
+        print("2. View All Transactions              (6.1)")
+        print("3. Available Pets Report              (6.2)")
+        print("4. Overdue Vaccinations Report        (6.2)")
+        print("5. Donations Report                   (6.2)")
+        print("6. Plot Adoption Trends               (6.3)")
+        print("7. Plot Species Distribution          (6.3)")
+        print("8. Plot Shelter Occupancy             (6.3)")
+        print("9. Plot Donations by Purpose          (6.3)")
+        print("10. Email Available Pets Report (PDF) (6.4)")
+        print("11. Email Overdue Vaccinations (PDF)  (6.4)")
+        print("12. Email Transactions Report (PDF)   (6.4)")
+        print("13. Email Donations Report (PDF)      (6.4)")
+        print("14. Back")
         choice = input("Select an option: ").strip()
 
         match choice:
@@ -196,12 +323,24 @@ def open_dashboard(user):
             case "4":
                 overdue_vaccinations_report()
             case "5":
-                plot_adoption_trends()
+                donations_report()
             case "6":
-                plot_species_distribution()
+                plot_adoption_trends()
             case "7":
-                plot_shelter_occupancy()
+                plot_species_distribution()
             case "8":
+                plot_shelter_occupancy()
+            case "9":
+                plot_donations_by_purpose()
+            case "10":
+                email_available_pets_report(user)
+            case "11":
+                email_overdue_vaccinations_report(user)
+            case "12":
+                email_transactions_report(user)
+            case "13":
+                email_donations_report(user)
+            case "14":
                 return
             case _:
                 print("Invalid option.")
